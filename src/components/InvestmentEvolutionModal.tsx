@@ -35,7 +35,8 @@ export function InvestmentEvolutionModal({
       workspace.transactions,
       workspace.invoicePayments,
       selectedMonth,
-      workspace.accountMonthBalances || []
+      workspace.accountMonthBalances || [],
+      workspace.goals || []
     );
     return { acc, bal };
   });

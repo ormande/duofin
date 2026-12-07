@@ -117,7 +117,8 @@ export function DashboardView({
       workspace.transactions,
       workspace.invoicePayments,
       selectedMonth,
-      workspace.accountMonthBalances || []
+      workspace.accountMonthBalances || [],
+      workspace.goals || []
     );
     totalInitialBalance += bal.monthInitialBalance;
     totalCurrentBalance += bal.currentBalance;
@@ -317,10 +318,12 @@ export function DashboardView({
   const hasFlowData = barChartData.some((d) => d.Receitas > 0 || d.Despesas > 0);
 
   // Últimas transações mostram lançamentos individuais, inclusive os do cartão.
-  const recentTx = workspace.transactions.filter((tx) => doesTransactionMatchView(tx, viewFilter)).sort((a, b) =>
+  const recentTx = workspace.transactions
+    .filter((tx) => doesTransactionMatchView(tx, viewFilter) && spendingMonth(tx, 'dueDate') === selectedMonth)
+    .sort((a, b) =>
     (b.paymentMethod === 'credit_card' ? b.purchaseDate || b.registrationDate : b.dueDate)
       .localeCompare(a.paymentMethod === 'credit_card' ? a.purchaseDate || a.registrationDate : a.dueDate)
-  );
+    );
   const pendingItems = [
     ...dueMonthTransactions
       .filter((tx) => tx.status === 'pending' && tx.paymentMethod !== 'credit_card')
@@ -379,7 +382,7 @@ export function DashboardView({
               <div className="w-6 h-6 rounded-full bg-[#1877F2] on-vivid flex items-center justify-center mb-2 shadow-xs">
                 <Check size={13} strokeWidth={3} />
               </div>
-              <div className="text-xs sm:text-sm font-bold text-slate-800 dark:text-white whitespace-nowrap">
+              <div className={`text-xs sm:text-sm font-bold whitespace-nowrap ${totalInitialBalance < 0 ? 'text-[#D94332]' : 'text-slate-800 dark:text-white'}`}>
                 {displayMoney(totalInitialBalance)}
               </div>
               <span className="text-[11px] text-slate-400 mt-0.5">Inicial</span>
@@ -390,7 +393,7 @@ export function DashboardView({
               <div className="w-6 h-6 rounded-full bg-[#1877F2]/25 flex items-center justify-center mb-2">
                 <div className="w-3 h-3 rounded-full bg-[#1877F2]" />
               </div>
-              <div className="text-sm sm:text-base font-extrabold text-[#1877F2] dark:text-[#60A5FA] whitespace-nowrap">
+              <div className={`text-sm sm:text-base font-extrabold whitespace-nowrap ${totalCurrentBalance < 0 ? 'text-[#D94332]' : 'text-[#1877F2] dark:text-[#60A5FA]'}`}>
                 {displayMoney(totalCurrentBalance)}
               </div>
               <span className="text-[11px] font-semibold text-slate-300 mt-0.5">
@@ -403,7 +406,7 @@ export function DashboardView({
               <div className="w-6 h-6 rounded-full bg-slate-500/20 text-slate-400 flex items-center justify-center mb-2">
                 <Clock size={13} />
               </div>
-              <div className="text-xs sm:text-sm font-bold text-slate-800 dark:text-white whitespace-nowrap">
+              <div className={`text-xs sm:text-sm font-bold whitespace-nowrap ${totalProjectedBalance < 0 ? 'text-[#D94332]' : 'text-slate-800 dark:text-white'}`}>
                 {displayMoney(totalProjectedBalance)}
               </div>
               <span className="text-[11px] text-slate-400 mt-0.5">Previsto</span>
@@ -432,7 +435,7 @@ export function DashboardView({
                   Saldo nas contas
                 </span>
               </div>
-              <span className="text-xs sm:text-sm font-extrabold text-[#1877F2] dark:text-[#60A5FA] whitespace-nowrap ml-2">
+              <span className={`text-xs sm:text-sm font-extrabold whitespace-nowrap ml-2 ${totalCurrentBalance < 0 ? 'text-[#D94332]' : 'text-[#1877F2] dark:text-[#60A5FA]'}`}>
                 {displayMoney(totalCurrentBalance)}
               </span>
             </div>
@@ -553,7 +556,8 @@ export function DashboardView({
                     workspace.transactions,
                     workspace.invoicePayments,
                     selectedMonth,
-                    workspace.accountMonthBalances || []
+                    workspace.accountMonthBalances || [],
+                    workspace.goals || []
                   );
                   return (
                     <div
@@ -616,7 +620,7 @@ export function DashboardView({
               {/* Barra Pílula Total no Rodapé (Fiel ao IMG_2140) */}
               <div className="px-4 py-2.5 rounded-xl bg-black/25 flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-300">Total</span>
-                <span className="text-sm font-extrabold text-slate-900 dark:text-white whitespace-nowrap">
+                <span className={`text-sm font-extrabold whitespace-nowrap ${totalCurrentBalance < 0 ? 'text-[#D94332]' : 'text-slate-900 dark:text-white'}`}>
                   {displayMoney(totalCurrentBalance)}
                 </span>
               </div>
@@ -1205,7 +1209,7 @@ export function DashboardView({
             </legend>
             <div className="flex justify-between text-xs text-slate-300">
               <span>Saldo inicial das contas</span>
-              <span className="font-semibold">{formatCurrency(totalInitialBalance)}</span>
+              <span className={`font-semibold ${totalInitialBalance < 0 ? 'text-[#D94332]' : ''}`}>{formatCurrency(totalInitialBalance)}</span>
             </div>
             <div className="flex justify-between text-xs text-slate-300">
               <span>Receitas efetivadas no mês</span>
@@ -1221,7 +1225,7 @@ export function DashboardView({
             </div>
             <div className="pt-2 border-t border-slate-200 dark:border-white/10 flex justify-between text-sm font-extrabold text-slate-900 dark:text-white">
               <span>Saldo atual</span>
-              <span className="text-[#1877F2] dark:text-[#60A5FA]">
+              <span className={totalCurrentBalance < 0 ? 'text-[#D94332]' : 'text-[#1877F2] dark:text-[#60A5FA]'}>
                 {formatCurrency(totalCurrentBalance)}
               </span>
             </div>
@@ -1246,7 +1250,7 @@ export function DashboardView({
             </div>
             <div className="pt-2 border-t border-slate-200 dark:border-white/10 flex justify-between text-sm font-extrabold text-slate-900 dark:text-white">
               <span>Saldo previsto</span>
-              <span>{formatCurrency(totalProjectedBalance)}</span>
+              <span className={totalProjectedBalance < 0 ? 'text-[#D94332]' : ''}>{formatCurrency(totalProjectedBalance)}</span>
             </div>
           </fieldset>
         </div>

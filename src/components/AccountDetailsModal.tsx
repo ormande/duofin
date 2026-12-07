@@ -67,7 +67,7 @@ export function AccountDetailsModal({
           <div className="space-y-2 text-xs sm:text-sm">
             <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
               <span>Saldo inicial</span>
-              <span className="font-medium text-slate-800 dark:text-slate-200">
+              <span className={`font-medium ${consolidated.initialBalance < 0 ? 'text-[#D94332]' : 'text-slate-800 dark:text-slate-200'}`}>
                 {formatCurrency(consolidated.initialBalance)}
               </span>
             </div>
@@ -104,17 +104,17 @@ export function AccountDetailsModal({
 
             <div className="flex items-center justify-between text-slate-900 dark:text-white font-bold text-sm sm:text-base">
               <span>Saldo atual</span>
-              <span>{formatCurrency(consolidated.currentBalance)}</span>
+              <span className={consolidated.currentBalance < 0 ? 'text-[#D94332]' : ''}>{formatCurrency(consolidated.currentBalance)}</span>
             </div>
 
             <div className="flex items-center justify-between text-slate-600 dark:text-slate-400 text-xs sm:text-sm">
               <span>Ignoradas nos totais</span>
-              <span>{formatCurrency(consolidated.ignoredBalance)}</span>
+              <span className={consolidated.ignoredBalance < 0 ? 'text-[#D94332]' : ''}>{formatCurrency(consolidated.ignoredBalance)}</span>
             </div>
 
             <div className="flex items-center justify-between text-slate-600 dark:text-slate-400 text-xs sm:text-sm">
               <span>Total com ignoradas</span>
-              <span>{formatCurrency(consolidated.totalWithIgnored)}</span>
+              <span className={consolidated.totalWithIgnored < 0 ? 'text-[#D94332]' : ''}>{formatCurrency(consolidated.totalWithIgnored)}</span>
             </div>
           </div>
         </div>
@@ -157,7 +157,7 @@ export function AccountDetailsModal({
 
             <div className="flex items-center justify-between text-slate-900 dark:text-white font-bold text-sm sm:text-base">
               <span>Saldo previsto</span>
-              <span>{formatCurrency(projected.projectedBalance)}</span>
+              <span className={projected.projectedBalance < 0 ? 'text-[#D94332]' : ''}>{formatCurrency(projected.projectedBalance)}</span>
             </div>
           </div>
         </div>

@@ -32,7 +32,7 @@ interface PayInvoiceModalProps {
     accountId: string;
     paymentType: 'full' | 'partial' | 'advance';
     notes?: string;
-  }) => void;
+  }) => boolean | void;
 }
 
 export function PayInvoiceModal({
@@ -100,13 +100,13 @@ export function PayInvoiceModal({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
-    onConfirmPayment({
+    if (onConfirmPayment({
       amount,
       paidDate,
       accountId,
       paymentType,
       notes,
-    });
+    }) === false) return;
     onClose();
   };
 

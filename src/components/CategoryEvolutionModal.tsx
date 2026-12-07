@@ -34,7 +34,8 @@ export function CategoryEvolutionModal({
       workspace.transactions,
       workspace.invoicePayments,
       selectedMonth,
-      workspace.accountMonthBalances || []
+      workspace.accountMonthBalances || [],
+      workspace.goals || []
     );
     balancesByAccount.set(acc.id, bal.currentBalance);
     if (acc.includeInTotal) {

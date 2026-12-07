@@ -256,14 +256,16 @@ export function AccountsView({
         workspace.transactions,
         workspace.invoicePayments,
         selectedMonth,
-        workspace.accountMonthBalances || []
+        workspace.accountMonthBalances || [],
+        workspace.goals || []
       );
       const divergence = checkAccountMonthDivergence(
         acc,
         selectedMonth,
         workspace.transactions,
         workspace.invoicePayments,
-        workspace.accountMonthBalances || []
+        workspace.accountMonthBalances || [],
+        workspace.goals || []
       );
 
       // Movimentações no mês
@@ -308,6 +310,9 @@ export function AccountsView({
         )
         .reduce((sum, tx) => sum + tx.amount, 0);
 
+      const goalDepositsMonth = (workspace.goals || []).flatMap((goal) => goal.contributions || [])
+        .filter((contribution) => contribution.accountId === acc.id && contribution.date.slice(0, 7) === selectedMonth)
+        .reduce((sum, contribution) => sum + contribution.amount, 0);
       const transfDeb = workspace.transactions
         .filter(
           (tx) =>
@@ -317,7 +322,7 @@ export function AccountsView({
             tx.dueDate.slice(0, 7) === selectedMonth &&
             tx.status === 'paid'
         )
-        .reduce((sum, tx) => sum + tx.amount, 0);
+        .reduce((sum, tx) => sum + tx.amount, 0) + goalDepositsMonth;
 
       return {
         acc,
@@ -335,6 +340,7 @@ export function AccountsView({
     workspace.invoicePayments,
     selectedMonth,
     workspace.accountMonthBalances,
+    workspace.goals,
   ]);
 
   // Totais consolidados apenas de contas ATIVAS e com includeInTotal=true
@@ -464,7 +470,8 @@ export function AccountsView({
         desiredBalance,
         workspace.transactions,
         workspace.invoicePayments,
-        workspace.accountMonthBalances || []
+        workspace.accountMonthBalances || [],
+        workspace.goals || []
       )
     : 0;
 
@@ -499,6 +506,14 @@ export function AccountsView({
     );
   }, [statementAccount, workspace.invoicePayments, selectedMonth]);
 
+  const statementGoalDeposits = useMemo(() => {
+    if (!statementAccount) return [];
+    return (workspace.goals || []).flatMap((goal) => (goal.contributions || [])
+      .filter((contribution) => contribution.accountId === statementAccount.id &&
+        contribution.date.slice(0, 7) === selectedMonth)
+      .map((contribution) => ({ goal, contribution })));
+  }, [statementAccount, workspace.goals, selectedMonth]);
+
   const statementMetrics = useMemo(() => {
     if (!statementAccount) return null;
     const accItem = accountsWithBalances.find((i) => i.acc.id === statementAccount.id);
@@ -521,6 +536,7 @@ export function AccountsView({
     for (const pay of statementInvoicePayments) {
       totalExpense += pay.amount;
     }
+    for (const { contribution } of statementGoalDeposits) totalExpense += contribution.amount;
 
     return {
       initialBalance: accItem.bal.monthInitialBalance,
@@ -533,7 +549,7 @@ export function AccountsView({
       totalIncome,
       totalExpense,
     };
-  }, [statementAccount, accountsWithBalances, statementTransactions, statementInvoicePayments]);
+  }, [statementAccount, accountsWithBalances, statementTransactions, statementInvoicePayments, statementGoalDeposits]);
 
   const renderStatusDot = (item: typeof accountsWithBalances[0]) => {
     // Alinhado com a Legenda da Imagem 4
@@ -788,7 +804,7 @@ export function AccountsView({
                         <td className="py-3.5 px-2 text-center">{renderStatusDot(item)}</td>
 
                         {/* Saldo inicial */}
-                        <td className="py-3.5 px-3 text-right text-[13px] text-slate-600 dark:text-slate-300">
+                        <td className={`py-3.5 px-3 text-right text-[13px] ${bal.monthInitialBalance < 0 ? 'text-[#D94332]' : 'text-slate-600 dark:text-slate-300'}`}>
                           {formatCurrency(bal.monthInitialBalance)}
                         </td>
 
@@ -813,12 +829,12 @@ export function AccountsView({
                         </td>
 
                         {/* Saldo (em negrito) */}
-                        <td className="py-3.5 px-3 text-right text-[13px] font-bold text-slate-900 dark:text-white">
+                        <td className={`py-3.5 px-3 text-right text-[13px] font-bold ${bal.currentBalance < 0 ? 'text-[#D94332]' : 'text-slate-900 dark:text-white'}`}>
                           {formatCurrency(bal.currentBalance)}
                         </td>
 
                         {/* Previsto */}
-                        <td className="py-3.5 px-3 text-right text-[13px] text-slate-600 dark:text-slate-300">
+                        <td className={`py-3.5 px-3 text-right text-[13px] ${bal.projectedBalance < 0 ? 'text-[#D94332]' : 'text-slate-600 dark:text-slate-300'}`}>
                           {formatCurrency(bal.projectedBalance)}
                         </td>
 
@@ -865,7 +881,7 @@ export function AccountsView({
                   $
                 </span>
                 <span>Saldo:</span>
-                <span className="font-extrabold text-slate-900 dark:text-white">
+                <span className={`font-extrabold ${effectiveTotalCurrent < 0 ? 'text-[#D94332]' : 'text-slate-900 dark:text-white'}`}>
                   {formatCurrency(effectiveTotalCurrent)}
                 </span>
               </div>
@@ -874,7 +890,7 @@ export function AccountsView({
               <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
                 <Clock size={13} className="text-[#1877F2] shrink-0" />
                 <span>Previsto:</span>
-                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                <span className={`font-semibold ${effectiveTotalProjected < 0 ? 'text-[#D94332]' : 'text-slate-800 dark:text-slate-200'}`}>
                   {formatCurrency(effectiveTotalProjected)}
                 </span>
               </div>
@@ -941,7 +957,7 @@ export function AccountsView({
                 <div className="text-[10px] uppercase font-bold text-slate-400">
                   Saldo Inicial
                 </div>
-                <div className="text-sm font-extrabold text-slate-800 dark:text-slate-200 mt-0.5">
+                <div className={`text-sm font-extrabold mt-0.5 ${statementMetrics.initialBalance < 0 ? 'text-[#D94332]' : 'text-slate-800 dark:text-slate-200'}`}>
                   {formatCurrency(statementMetrics.initialBalance)}
                 </div>
               </div>
@@ -1024,7 +1040,7 @@ export function AccountsView({
 
           {/* Lista de Movimentações */}
           <div className="max-h-[380px] overflow-y-auto space-y-2 pr-1">
-            {statementTransactions.length === 0 && statementInvoicePayments.length === 0 ? (
+            {statementTransactions.length === 0 && statementInvoicePayments.length === 0 && statementGoalDeposits.length === 0 ? (
               <div className="p-8 text-center space-y-2 bg-slate-50 dark:bg-black/15 rounded-xl border border-slate-200 dark:border-white/5">
                 <FileText size={24} className="mx-auto text-slate-400" />
                 <div className="text-xs font-bold text-slate-700 dark:text-slate-300">
@@ -1165,6 +1181,16 @@ export function AccountsView({
                     </div>
                   );
                 })}
+
+                {statementGoalDeposits.map(({ goal, contribution }) => (
+                  <div key={contribution.id} className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-800 dark:text-white truncate">Depósito no objetivo: {goal.name}</div>
+                      <div className="text-[11px] text-slate-400">{formatDateBR(contribution.date)} • Transferência para objetivo</div>
+                    </div>
+                    <span className="text-xs sm:text-sm font-extrabold text-rose-500 whitespace-nowrap">- {formatCurrency(contribution.amount)}</span>
+                  </div>
+                ))}
               </>
             )}
           </div>
@@ -1241,13 +1267,13 @@ export function AccountsView({
             </div>
             <div className="flex justify-between text-slate-600 dark:text-slate-300">
               <span>Saldo inicial vigente neste mês:</span>
-              <span className="font-semibold text-slate-800 dark:text-slate-200">
+              <span className={`font-semibold ${(adjustingAccount?.monthInitialBalance ?? 0) < 0 ? 'text-[#D94332]' : 'text-slate-800 dark:text-slate-200'}`}>
                 {formatCurrency(adjustingAccount?.monthInitialBalance ?? 0)}
               </span>
             </div>
             <div className="flex justify-between text-slate-600 dark:text-slate-300">
               <span>Saldo atual registrado hoje:</span>
-              <span className="font-bold text-[#1877F2]">
+              <span className={`font-bold ${(adjustingAccount?.currentBalance ?? 0) < 0 ? 'text-[#D94332]' : 'text-[#1877F2]'}`}>
                 {formatCurrency(adjustingAccount?.currentBalance ?? 0)}
               </span>
             </div>

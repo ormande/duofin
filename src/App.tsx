@@ -37,6 +37,7 @@ import {
   computeCustomInitialForDesiredBalance,
   upsertAccountMonthBalance,
   reconcileInvoiceTransactionStatuses,
+  findAccountLimitViolation,
 } from './lib/financeUtils';
 import { AuthScreen } from './components/AuthScreen';
 import { SettingsView } from './components/SettingsView';
@@ -297,19 +298,25 @@ export function App() {
     else setWorkspace(getInitialSeedData());
   }, [session?.id, syncFromCloud]);
 
-  const persistWorkspace = useCallback(async (nextData: WorkspaceData) => {
+  const persistWorkspace = useCallback((nextData: WorkspaceData): boolean | Promise<boolean> => {
     const reconciled = {
       ...nextData,
       transactions: reconcileInvoiceTransactionStatuses(
         nextData.transactions, nextData.invoicePayments, nextData.creditCardMonths || []
       ),
     };
+    const violation = findAccountLimitViolation(workspace, reconciled);
+    if (violation) {
+      setToast({ message: violation, type: 'warning' });
+      return false;
+    }
     setWorkspace(reconciled);
-    const ok = await saveWorkspaceToCloudAndLocal(reconciled);
-    setCloudConnected(ok);
-    if (!ok) setToast({ message: 'Salvo neste navegador, mas a sincronização falhou.', type: 'warning' });
-    return ok;
-  }, []);
+    return saveWorkspaceToCloudAndLocal(reconciled).then((ok) => {
+      setCloudConnected(ok);
+      if (!ok) setToast({ message: 'Salvo neste navegador, mas a sincronização falhou.', type: 'warning' });
+      return ok;
+    });
+  }, [workspace]);
 
   const handleLoginSuccess = (
     newSession: AppUserSession,
@@ -412,7 +419,7 @@ export function App() {
   };
 
   const handleSaveNewTransactions = (newItems: Transaction[]) => {
-    if (!session) return;
+    if (!session) return false;
     const isShared = newItems.some(isCoupleMovement);
 
     // Se for movimentação do casal e ambos estiverem cadastrados, envia para aprovação
@@ -443,17 +450,18 @@ export function App() {
         message: `Movimentação enviada para aprovação de ${otherName} na aba 'Aprovações'!`,
         type: 'info',
       });
-      return;
+      return true;
     }
 
-    persistWorkspace({
+    if (persistWorkspace({
       ...workspace,
       transactions: [...newItems, ...workspace.transactions],
-    });
+    }) === false) return false;
     setToast({
       message: 'Lançamento salvo com sucesso!',
       type: 'success',
     });
+    return true;
   };
 
   const handleSaveEditedTransaction = (
@@ -461,7 +469,7 @@ export function App() {
     updatedFields: Partial<Transaction>,
     scope: SeriesEditScope
   ) => {
-    if (!session) return;
+    if (!session) return false;
     const isShared = isCoupleMovement(originalTx) || isCoupleMovement(updatedFields);
 
     if (isShared && isMeRegistered && isPartnerRegistered) {
@@ -492,7 +500,7 @@ export function App() {
         message: `Alteração compartilhada enviada para aprovação de ${otherName}!`,
         type: 'info',
       });
-      return;
+      return true;
     }
 
     const nextTransactions = workspace.transactions.map((item) => {
@@ -550,11 +558,12 @@ export function App() {
       return item;
     });
 
-    persistWorkspace({
+    if (persistWorkspace({
       ...workspace,
       transactions: nextTransactions,
-    });
+    }) === false) return false;
     setToast({ message: 'Lançamento atualizado com sucesso!', type: 'success' });
+    return true;
   };
 
   const handleConfirmDeleteTransaction = (
@@ -834,7 +843,8 @@ export function App() {
       desiredBalance,
       workspace.transactions,
       workspace.invoicePayments,
-      workspace.accountMonthBalances || []
+      workspace.accountMonthBalances || [],
+      workspace.goals || []
     );
     const nextBalances = upsertAccountMonthBalance(
       workspace.accountMonthBalances || [],
@@ -981,12 +991,13 @@ export function App() {
     months: CreditCardMonth[]
   ) => {
     const nextPayments = [payment, ...workspace.invoicePayments];
-    persistWorkspace({
+    if (persistWorkspace({
       ...workspace,
       invoicePayments: nextPayments,
       creditCardMonths: months,
-    });
+    }) === false) return false;
     setToast({ message: 'Pagamento de fatura registrado!', type: 'success' });
+    return true;
   };
 
   const handleDeleteInvoicePayment = (paymentId: string) => {
@@ -1117,8 +1128,9 @@ export function App() {
     const next = isEdit
       ? workspace.goals.map((g) => (g.id === goal.id ? goal : g))
       : [...workspace.goals, goal];
-    persistWorkspace({ ...workspace, goals: next });
+    if (persistWorkspace({ ...workspace, goals: next }) === false) return false;
     setToast({ message: 'Objetivo salvo!', type: 'success' });
+    return true;
   };
 
   const handleDeleteGoal = (goalId: string) => {

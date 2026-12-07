@@ -7,7 +7,7 @@ import {
   PersonRole,
   WorkspaceData,
 } from '../types/finance';
-import { formatCurrency, formatDateBR } from '../lib/financeUtils';
+import { calculateAccountBalance, formatCurrency, formatDateBR } from '../lib/financeUtils';
 import { DynamicIcon } from '../lib/icons';
 import { AppModal } from './ui/AppModal';
 import { AppSelect } from './ui/AppSelect';
@@ -27,7 +27,7 @@ import {
 interface GoalsViewProps {
   workspace: WorkspaceData;
   sessionRole?: PersonRole;
-  onSaveGoal: (goal: FinancialGoal, isEdit: boolean) => void;
+  onSaveGoal: (goal: FinancialGoal, isEdit: boolean) => boolean | void;
   onDeleteGoal: (goalId: string) => void;
 }
 
@@ -63,6 +63,7 @@ export function GoalsView({
   const [contribAmount, setContribAmount] = useState<number>(0);
   const [contribDate, setContribDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [contribNotes, setContribNotes] = useState('');
+  const [contribAccountId, setContribAccountId] = useState('');
 
   const openCreateGoal = () => {
     setEditingGoal(null);
@@ -92,22 +93,27 @@ export function GoalsView({
 
   const handleSaveGoalForm = (e: React.FormEvent) => {
     e.preventDefault();
-    if (targetAmount <= 0) return;
+    if (targetAmount <= 0 || (!editingGoal && initialAmount > 0 && !linkedAccountId)) return;
 
     const safeOwner: OwnerScope = 'me';
+    const goalId = editingGoal?.id || `goal-${Date.now()}`;
     const obj: FinancialGoal = {
-      id: editingGoal ? editingGoal.id : `goal-${Date.now()}`,
+      id: goalId,
       name: name.trim() || 'Novo Objetivo',
       targetAmount,
-      initialAmount,
+      initialAmount: editingGoal?.initialAmount || 0,
       deadline,
       linkedAccountId: linkedAccountId || undefined,
       owner: safeOwner,
       icon,
       color,
-      contributions: editingGoal ? editingGoal.contributions : [],
+      contributions: editingGoal ? editingGoal.contributions : initialAmount > 0
+        ? [{ id: `contrib-initial-${goalId}`, date: format(new Date(), 'yyyy-MM-dd'),
+            amount: initialAmount, member: sessionRole, accountId: linkedAccountId,
+            notes: 'Depósito inicial' }]
+        : [],
     };
-    onSaveGoal(obj, Boolean(editingGoal));
+    if (onSaveGoal(obj, Boolean(editingGoal)) === false) return;
     setIsGoalModalOpen(false);
   };
 
@@ -117,6 +123,7 @@ export function GoalsView({
     setContribAmount(0);
     setContribDate(format(new Date(), 'yyyy-MM-dd'));
     setContribNotes('');
+    setContribAccountId(goal.linkedAccountId || allowedAccounts[0]?.id || '');
   };
 
   const openEditContrib = (goal: FinancialGoal, contrib: GoalContribution) => {
@@ -125,17 +132,19 @@ export function GoalsView({
     setContribAmount(contrib.amount);
     setContribDate(contrib.date);
     setContribNotes(contrib.notes || '');
+    setContribAccountId(contrib.accountId || goal.linkedAccountId || allowedAccounts[0]?.id || '');
   };
 
   const handleSaveContrib = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeGoalForContrib || contribAmount <= 0) return;
+    if (!activeGoalForContrib || contribAmount <= 0 || !contribAccountId) return;
 
     const newContrib: GoalContribution = {
       id: editingContrib ? editingContrib.id : `contrib-${Date.now()}`,
       date: contribDate,
       amount: contribAmount,
       member: editingContrib ? editingContrib.member : sessionRole,
+      accountId: contribAccountId,
       notes: contribNotes.trim() || undefined,
     };
 
@@ -145,13 +154,13 @@ export function GoalsView({
         )
       : [newContrib, ...activeGoalForContrib.contributions];
 
-    onSaveGoal(
+    if (onSaveGoal(
       {
         ...activeGoalForContrib,
         contributions: updatedContribs,
       },
       true
-    );
+    ) === false) return;
     setActiveGoalForContrib(null);
   };
 
@@ -353,7 +362,7 @@ export function GoalsView({
                                 <span className="text-[#1877F2]">{memberName}</span>
                               </div>
                               <div className="text-[10px] text-slate-400">
-                                {formatDateBR(c.date)}
+                                {formatDateBR(c.date)} • {workspace.accounts.find((a) => a.id === c.accountId)?.name || 'Origem legada'}
                               </div>
                             </div>
 
@@ -423,11 +432,13 @@ export function GoalsView({
               required
             />
 
-            <CurrencyInput
-              label="Valor inicial já guardado (R$)"
-              value={initialAmount}
-              onChange={setInitialAmount}
-            />
+            {editingGoal ? (
+              <div className="text-xs text-slate-500 dark:text-slate-400 self-center">
+                Saldo inicial legado: {formatCurrency(editingGoal.initialAmount)}. Use depósitos para acrescentar dinheiro.
+              </div>
+            ) : (
+              <CurrencyInput label="Depósito inicial (R$)" value={initialAmount} onChange={setInitialAmount} />
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -439,7 +450,7 @@ export function GoalsView({
             />
 
             <AppSelect
-              label="Conta associada (Opcional)"
+              label="Conta para o depósito inicial"
               value={linkedAccountId}
               onChange={setLinkedAccountId}
               options={allowedAccounts.map((a) => ({
@@ -458,6 +469,10 @@ export function GoalsView({
             onSelectColor={setColor}
           />
 
+          {!editingGoal && initialAmount > 0 && !linkedAccountId && (
+            <p className="text-xs text-[#D94332]">Escolha uma conta para debitar o depósito inicial.</p>
+          )}
+
           <div className="flex justify-end gap-2.5 pt-3 border-t border-white/10">
             <button
               type="button"
@@ -468,6 +483,7 @@ export function GoalsView({
             </button>
             <button
               type="submit"
+              disabled={targetAmount <= 0 || (!editingGoal && initialAmount > 0 && !linkedAccountId)}
               className="px-5 py-2.5 rounded-xl btn-vivid-blue text-xs font-bold text-white cursor-pointer"
             >
               Salvar objetivo
@@ -506,6 +522,26 @@ export function GoalsView({
             />
           </div>
 
+          <AppSelect
+            label="Debitar da conta"
+            value={contribAccountId}
+            onChange={setContribAccountId}
+            options={allowedAccounts.map((account) => ({ value: account.id, label: account.name,
+              icon: account.icon, color: account.color }))}
+          />
+          {allowedAccounts.length === 0 && (
+            <p className="text-xs text-[#D94332]">Cadastre uma conta antes de fazer depósitos.</p>
+          )}
+          {contribAccountId && (() => {
+            const account = allowedAccounts.find((item) => item.id === contribAccountId);
+            if (!account) return null;
+            const balance = calculateAccountBalance(account, workspace.transactions, workspace.invoicePayments,
+              contribDate.slice(0, 7), workspace.accountMonthBalances || [], workspace.goals || []);
+            return <p className="text-xs text-slate-500 dark:text-slate-400">
+              Disponível com cheque especial: {formatCurrency(balance.availableBalance)}
+            </p>;
+          })()}
+
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
               Observação (Opcional)
@@ -529,6 +565,7 @@ export function GoalsView({
             </button>
             <button
               type="submit"
+              disabled={contribAmount <= 0 || !contribAccountId}
               className="px-5 py-2 rounded-xl btn-vivid-emerald text-xs font-bold cursor-pointer"
             >
               Confirmar depósito

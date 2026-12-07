@@ -16,11 +16,13 @@ import {
   Category,
   CreditCard,
   CreditCardMonth,
+  FinancialGoal,
   GlobalViewFilter,
   InvoicePayment,
   InvoiceStatus,
   PersonRole,
   Transaction,
+  WorkspaceData,
 } from '../types/finance';
 
 /**
@@ -385,7 +387,8 @@ export function computeAutoMonthInitialBalance(
   month: string,
   transactions: Transaction[],
   invoicePayments: InvoicePayment[],
-  monthBalances: AccountMonthBalance[] = []
+  monthBalances: AccountMonthBalance[] = [],
+  goals: FinancialGoal[] = []
 ): number {
   // Encontra o override mais recente anterior ao mês de referência
   const prevCustomEntries = monthBalances
@@ -413,6 +416,13 @@ export function computeAutoMonthInitialBalance(
     balance -= payment.amount;
   }
 
+  for (const goal of goals) for (const contribution of goal.contributions || []) {
+    if (contribution.accountId !== account.id) continue;
+    const contributionMonth = contribution.date.slice(0, 7);
+    if (contributionMonth >= month || (startMonth && contributionMonth < startMonth)) continue;
+    balance -= contribution.amount;
+  }
+
   return Number(balance.toFixed(2));
 }
 
@@ -424,7 +434,8 @@ export function getAccountMonthInitialBalance(
   monthBalances: AccountMonthBalance[],
   month: string,
   transactions: Transaction[],
-  invoicePayments: InvoicePayment[]
+  invoicePayments: InvoicePayment[],
+  goals: FinancialGoal[] = []
 ): { initialBalance: number; isCustom: boolean } {
   const entry = monthBalances.find(
     (b) => b.accountId === account.id && b.month === month
@@ -439,7 +450,8 @@ export function getAccountMonthInitialBalance(
       month,
       transactions,
       invoicePayments,
-      monthBalances
+      monthBalances,
+      goals
     ),
     isCustom: false,
   };
@@ -468,7 +480,8 @@ export function calculateAccountBalance(
   transactions: Transaction[],
   invoicePayments: InvoicePayment[],
   upToMonth?: string,
-  monthBalances: AccountMonthBalance[] = []
+  monthBalances: AccountMonthBalance[] = [],
+  goals: FinancialGoal[] = []
 ): AccountBalanceResult {
   const overdraft = Math.max(0, account.overdraftLimit || 0);
 
@@ -489,6 +502,11 @@ export function calculateAccountBalance(
       if (payment.accountId !== account.id) continue;
       current -= payment.amount;
       projected -= payment.amount;
+    }
+    for (const goal of goals) for (const contribution of goal.contributions || []) {
+      if (contribution.accountId !== account.id) continue;
+      current -= contribution.amount;
+      projected -= contribution.amount;
     }
 
     const cur = Number(current.toFixed(2));
@@ -511,7 +529,8 @@ export function calculateAccountBalance(
     monthBalances,
     upToMonth,
     transactions,
-    invoicePayments
+    invoicePayments,
+    goals
   );
 
   let current = si;
@@ -534,6 +553,12 @@ export function calculateAccountBalance(
     projected -= payment.amount;
   }
 
+  for (const goal of goals) for (const contribution of goal.contributions || []) {
+    if (contribution.accountId !== account.id || contribution.date.slice(0, 7) !== upToMonth) continue;
+    current -= contribution.amount;
+    projected -= contribution.amount;
+  }
+
   const cur = Number(current.toFixed(2));
   const isUsingOverdraft = overdraft > 0 && cur < 0;
 
@@ -547,6 +572,84 @@ export function calculateAccountBalance(
     isUsingOverdraft,
     overdraftUsed: isUsingOverdraft ? Math.min(overdraft, Math.abs(cur)) : 0,
   };
+}
+
+type AccountMove = { key: string; accountId: string; date: string; current: number; projected: number };
+
+function accountMoves(workspace: WorkspaceData): AccountMove[] {
+  const moves: AccountMove[] = [];
+  for (const tx of workspace.transactions) {
+    if (tx.paymentMethod !== 'account') continue;
+    if (tx.accountId) {
+      const delta = accountTxDelta(tx.accountId, tx);
+      moves.push({ key: `tx:${tx.id}:source`, accountId: tx.accountId, date: tx.dueDate,
+        current: tx.status === 'paid' ? delta : 0, projected: delta });
+    }
+    if (tx.type === 'transfer' && tx.destinationAccountId) {
+      const delta = accountTxDelta(tx.destinationAccountId, tx);
+      moves.push({ key: `tx:${tx.id}:destination`, accountId: tx.destinationAccountId, date: tx.dueDate,
+        current: tx.status === 'paid' ? delta : 0, projected: delta });
+    }
+  }
+  for (const payment of workspace.invoicePayments || []) {
+    moves.push({ key: `payment:${payment.id}`, accountId: payment.accountId, date: payment.paidDate,
+      current: -payment.amount, projected: -payment.amount });
+  }
+  for (const goal of workspace.goals || []) for (const contribution of goal.contributions || []) {
+    if (!contribution.accountId) continue; // Depósitos legados sem origem não são debitados retroativamente.
+    moves.push({ key: `goal:${goal.id}:${contribution.id}`, accountId: contribution.accountId,
+      date: contribution.date, current: -contribution.amount, projected: -contribution.amount });
+  }
+  return moves;
+}
+
+/** Impede novos lançamentos que ultrapassem saldo + cheque especial da conta de origem. */
+export function findAccountLimitViolation(before: WorkspaceData, after: WorkspaceData): string | null {
+  const previous = accountMoves(before);
+  const next = accountMoves(after);
+  const previousByKey = new Map(previous.map((move) => [move.key, move]));
+  const nextByKey = new Map(next.map((move) => [move.key, move]));
+  const changedDates = new Map<string, Set<string>>();
+  for (const key of new Set([...previousByKey.keys(), ...nextByKey.keys()])) {
+    const oldMove = previousByKey.get(key);
+    const newMove = nextByKey.get(key);
+    if (JSON.stringify(oldMove) === JSON.stringify(newMove)) continue;
+    for (const move of [oldMove, newMove]) {
+      if (!move) continue;
+      const dates = changedDates.get(move.accountId) || new Set<string>();
+      dates.add(move.date);
+      changedDates.set(move.accountId, dates);
+    }
+  }
+  for (const [accountId, dates] of changedDates) {
+    const account = after.accounts.find((item) => item.id === accountId);
+    if (!account) continue;
+    const overdraft = Math.max(0, account.overdraftLimit || 0);
+    for (const changedDate of dates) {
+      const laterDates = new Set([changedDate, ...next
+        .filter((move) => move.accountId === accountId && move.date.slice(0, 7) === changedDate.slice(0, 7) && move.date >= changedDate)
+        .map((move) => move.date)]);
+      for (const date of [...laterDates].sort()) {
+        const balanceAt = (workspace: WorkspaceData, moves: AccountMove[]) => {
+          const initial = getAccountMonthInitialBalance(account, workspace.accountMonthBalances || [],
+            date.slice(0, 7), workspace.transactions, workspace.invoicePayments, workspace.goals || []).initialBalance;
+          const monthMoves = moves.filter((move) => move.accountId === accountId &&
+            move.date.slice(0, 7) === date.slice(0, 7) && move.date <= date);
+          return {
+            current: initial + monthMoves.reduce((sum, move) => sum + move.current, 0),
+            projected: initial + monthMoves.reduce((sum, move) => sum + move.projected, 0),
+          };
+        };
+        const oldBalance = balanceAt(before, previous);
+        const newBalance = balanceAt(after, next);
+        if (['current', 'projected'].some((kind) =>
+          newBalance[kind as 'current' | 'projected'] < -overdraft - 0.005 &&
+          newBalance[kind as 'current' | 'projected'] < oldBalance[kind as 'current' | 'projected'] - 0.005
+        )) return `Saldo insuficiente em ${account.name}. O limite disponível, incluindo cheque especial, seria ultrapassado.`;
+      }
+    }
+  }
+  return null;
 }
 
 /**
@@ -575,14 +678,16 @@ export function computeCustomInitialForDesiredBalance(
   desiredBalance: number,
   transactions: Transaction[],
   invoicePayments: InvoicePayment[],
-  monthBalances: AccountMonthBalance[] = []
+  monthBalances: AccountMonthBalance[] = [],
+  goals: FinancialGoal[] = []
 ): number {
   const bal = calculateAccountBalance(
     account,
     transactions,
     invoicePayments,
     month,
-    monthBalances
+    monthBalances,
+    goals
   );
   const paidInMonth = bal.currentBalance - bal.monthInitialBalance;
   return Number((desiredBalance - paidInMonth).toFixed(2));
@@ -605,7 +710,8 @@ export function checkAccountMonthDivergence(
   month: string,
   transactions: Transaction[],
   invoicePayments: InvoicePayment[],
-  monthBalances: AccountMonthBalance[] = []
+  monthBalances: AccountMonthBalance[] = [],
+  goals: FinancialGoal[] = []
 ): AccountDivergenceInfo {
   const prevDate = subMonths(parseISO(`${month}-01`), 1);
   const prevMonthStr = format(prevDate, 'yyyy-MM');
@@ -617,7 +723,8 @@ export function checkAccountMonthDivergence(
     transactions,
     invoicePayments,
     prevMonthStr,
-    monthBalances
+    monthBalances,
+    goals
   );
 
   // 2. Saldo inicial vigente no mês atual
@@ -626,7 +733,8 @@ export function checkAccountMonthDivergence(
     transactions,
     invoicePayments,
     month,
-    monthBalances
+    monthBalances,
+    goals
   );
 
   const prevMonthClosing = prevBal.currentBalance;

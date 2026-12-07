@@ -153,12 +153,12 @@ interface TransactionModalProps {
   categories: Category[];
   tags: TagItem[];
   members: CoupleMember[];
-  onSaveNew: (transactionsToCreate: Transaction[]) => void;
+  onSaveNew: (transactionsToCreate: Transaction[]) => boolean | void;
   onSaveEdit: (
     originalTx: Transaction,
     updatedFields: Partial<Transaction>,
     scope: SeriesEditScope
-  ) => void;
+  ) => boolean | void;
   onSaveCategory?: (cat: Category, isEdit: boolean) => void;
 }
 
@@ -576,7 +576,7 @@ export function TransactionModal({
         notes,
       };
 
-      onSaveEdit(editingTransaction, updatedFields, seriesEditScope);
+      if (onSaveEdit(editingTransaction, updatedFields, seriesEditScope) === false) return;
       onClose();
       return;
     }
@@ -656,7 +656,7 @@ export function TransactionModal({
       });
     }
 
-    onSaveNew(createdList);
+    if (onSaveNew(createdList) === false) return;
 
     if (saveAndContinue || forceKeepOpen) {
       // Mantém o modal aberto com data, conta/cartão e categoria; limpa apenas descrição e valor

@@ -349,7 +349,8 @@ export function CardDetailsPage({
         </div>
 
         {/* Coluna direita: Extrato */}
-        <div className="rounded-[24px] border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#1E2536] min-h-[420px] lg:min-h-[560px] flex flex-col min-w-0">
+        <div className="relative min-h-[420px] lg:min-h-0 min-w-0 self-stretch">
+        <div className="absolute inset-0 rounded-[24px] border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#1E2536] flex flex-col min-h-0 min-w-0">
           <div className="flex items-center justify-between px-5 pt-4 pb-3 gap-2">
             <div className="flex items-center gap-2">
               <h3 className="text-sm font-medium text-slate-800 dark:text-white">Extrato</h3>
@@ -411,7 +412,7 @@ export function CardDetailsPage({
               </div>
             </div>
           ) : (
-            <div className="flex-1 overflow-y-auto divide-y divide-slate-200 dark:divide-white/10 px-2 pb-2">
+            <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-200 dark:divide-white/10 px-2 pb-2">
               {displayedTxs.map((tx) => {
                 const cat = workspace.categories.find((c) => c.id === tx.categoryId);
                 return (
@@ -450,6 +451,7 @@ export function CardDetailsPage({
               })}
             </div>
           )}
+        </div>
         </div>
       </div>
     </div>

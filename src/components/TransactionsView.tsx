@@ -30,6 +30,8 @@ import {
   SlidersHorizontal,
   Landmark,
   X,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 
 interface TransactionsViewProps {
@@ -82,6 +84,11 @@ export function TransactionsView({
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [accountFilter, setAccountFilter] = useState<string>(initialAccountFilter || 'all');
   const [showFilters, setShowFilters] = useState(false);
+  const [pageSize, setPageSize] = useState<10 | 20 | 50>(10);
+  const [page, setPage] = useState(1);
+
+  React.useEffect(() => { setPage(1); }, [selectedMonth, typeFilter, statusFilter,
+    categoryFilter, accountFilter, search, sortMode, dateFilterMode, pageSize]);
 
   React.useEffect(() => {
     if (initialAccountFilter) {
@@ -170,6 +177,9 @@ export function TransactionsView({
     if (sortMode === 'alpha') return a.label.localeCompare(b.label, 'pt-BR');
     return sortMode === 'date-asc' ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date);
   });
+  const pageCount = Math.max(1, Math.ceil(entries.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const pageEntries = entries.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   let paidSum = 0;
   let pendingSum = 0;
@@ -261,8 +271,8 @@ export function TransactionsView({
     <div className="space-y-4 animate-screen-slide">
       {/* Sub-abas (padrão Minhas Finanças): Despesas | Receitas | Transferências | Extrato.
           Busca, filtros, exportar e "+" ficam na Topbar única. */}
-      <div className="mf-card rounded-2xl p-2">
-        <div className="grid grid-cols-4 gap-1 bg-slate-100 dark:bg-black/20 p-1 rounded-xl">
+      <div className="mf-card rounded-2xl p-2 flex flex-col xl:flex-row gap-2 xl:items-center">
+        <div className="grid grid-cols-4 gap-1 bg-slate-100 dark:bg-black/20 p-1 rounded-xl flex-1">
           {(
             [
               { id: 'expense', label: 'Despesas', icon: ArrowDownCircle, vivid: 'btn-vivid-crimson' },
@@ -285,6 +295,28 @@ export function TransactionsView({
               <span className="truncate">{label}</span>
             </button>
           ))}
+        </div>
+        <div className="flex items-center justify-end gap-1.5 px-1 text-xs text-slate-500 dark:text-slate-400">
+          <span className="mr-1">Por página</span>
+          {([10, 20, 50] as const).map((size) => (
+            <button key={size} type="button" onClick={() => setPageSize(size)}
+              aria-label={`Exibir ${size} transações por página`}
+              className={`px-2 py-1.5 rounded-lg font-bold cursor-pointer ${pageSize === size
+                ? 'btn-vivid-blue on-vivid' : 'hover:bg-slate-100 dark:hover:bg-white/10'}`}>
+              {size}
+            </button>
+          ))}
+          <span className="mx-1 whitespace-nowrap">{currentPage}/{pageCount}</span>
+          <button type="button" onClick={() => setPage(Math.max(1, currentPage - 1))}
+            disabled={currentPage === 1} aria-label="Página anterior"
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-40 cursor-pointer">
+            <ChevronLeft size={15} />
+          </button>
+          <button type="button" onClick={() => setPage(Math.min(pageCount, currentPage + 1))}
+            disabled={currentPage === pageCount} aria-label="Próxima página"
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-40 cursor-pointer">
+            <ChevronRight size={15} />
+          </button>
         </div>
       </div>
 
@@ -411,7 +443,7 @@ export function TransactionsView({
           </div>
         ) : (
           <div className="divide-y divide-white/10">
-            {entries.map((entry) => {
+            {pageEntries.map((entry) => {
               if (entry.kind === 'payment') {
                 const { payment } = entry;
                 const account = workspace.accounts.find((item) => item.id === payment.accountId);
