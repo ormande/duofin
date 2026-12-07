@@ -27,6 +27,31 @@ create table if not exists public.accounts (
   icon text not null,
   owner text not null default 'both', -- 'me' | 'partner' | 'both'
   include_in_total boolean not null default true,
+  sort_order integer not null default 1000,
+  is_default boolean not null default false,
+  overdraft_limit numeric(14,2) not null default 0,
+  parent_account_id text references public.accounts(id) on delete set null,
+  archived_at timestamptz,
+  updated_at timestamptz default now()
+);
+
+-- 2.1 Ledger Mensal de Saldo Inicial (Padrão Minhas Finanças)
+create table if not exists public.account_month_balances (
+  id text primary key,
+  account_id text not null,
+  month text not null, -- YYYY-MM
+  initial_balance numeric(14,2) not null default 0,
+  is_custom boolean not null default false,
+  updated_at timestamptz default now()
+);
+
+-- 2.2 Categorias Dinâmicas de Contas (Padrão Minhas Finanças contas_cat)
+create table if not exists public.account_categories (
+  id text primary key,
+  name text not null,
+  icon text not null,
+  color text not null,
+  is_investment boolean not null default false,
   updated_at timestamptz default now()
 );
 
@@ -42,6 +67,30 @@ create table if not exists public.credit_cards (
   color text not null,
   icon text not null,
   owner text not null default 'both',
+  last_four_digits text,
+  is_linked_account boolean not null default false,
+  closing_on_business_days boolean not null default false,
+  days_before_due_closing integer,
+  sort_order integer not null default 1000,
+  archived_at timestamptz,
+  updated_at timestamptz default now()
+);
+
+-- 3.1 Ciclos Mensais das Faturas (cartoes_credito_mes do Minhas Finanças)
+create table if not exists public.credit_card_months (
+  id text primary key, -- `${card_id}_${month}`
+  card_id text not null references public.credit_cards(id) on delete cascade,
+  month text not null, -- YYYY-MM
+  custom_limit numeric(14,2),
+  custom_closing_day integer,
+  custom_due_day integer,
+  status text not null default 'open', -- 'open' | 'closed' | 'paid'
+  carry_over_balance numeric(14,2) not null default 0,
+  interest_amount numeric(14,2) not null default 0,
+  paid_amount numeric(14,2) not null default 0,
+  payment_account_id text,
+  paid_date text,
+  notes text,
   updated_at timestamptz default now()
 );
 
@@ -110,6 +159,10 @@ create table if not exists public.transactions (
   total_installments integer,
   notes text,
   is_refund boolean default false,
+  refunded_transaction_id text,
+  is_advance_payment boolean default false,
+  consumes_limit boolean default true,
+  purchase_date text,
   updated_at timestamptz default now()
 );
 
@@ -152,6 +205,8 @@ create table if not exists public.couple_workspace_state (
 -- Liberar acesso para usuários autenticados / anon do projeto do casal
 alter table public.couple_members enable row level security;
 alter table public.accounts enable row level security;
+alter table public.account_month_balances enable row level security;
+alter table public.account_categories enable row level security;
 alter table public.credit_cards enable row level security;
 alter table public.invoice_payments enable row level security;
 alter table public.categories enable row level security;
@@ -163,6 +218,8 @@ alter table public.couple_workspace_state enable row level security;
 
 create policy "Allow all couple_members" on public.couple_members for all using (true) with check (true);
 create policy "Allow all accounts" on public.accounts for all using (true) with check (true);
+create policy "Allow all account_month_balances" on public.account_month_balances for all using (true) with check (true);
+create policy "Allow all account_categories" on public.account_categories for all using (true) with check (true);
 create policy "Allow all credit_cards" on public.credit_cards for all using (true) with check (true);
 create policy "Allow all invoice_payments" on public.invoice_payments for all using (true) with check (true);
 create policy "Allow all categories" on public.categories for all using (true) with check (true);

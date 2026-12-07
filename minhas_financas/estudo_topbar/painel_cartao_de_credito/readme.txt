@@ -1,0 +1,1 @@
+vale lembrar que os outros botões da visão de dentro do card do cartão repetem os mesmos modais usados fora, porém, dedicados ao cartão selecionado.

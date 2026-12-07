@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   GlobalViewFilter,
+  PaymentMethod,
   Transaction,
   WorkspaceData,
 } from '../types/finance';
@@ -11,7 +12,7 @@ import {
   getEffectiveTransactionAmount,
 } from '../lib/financeUtils';
 import { DynamicIcon } from '../lib/icons';
-import { LiquidSelect } from './ui/LiquidSelect';
+import { AppSelect } from './ui/AppSelect';
 import {
   Search,
   Plus,
@@ -21,13 +22,14 @@ import {
   CheckCircle2,
   Clock,
   Download,
-  Layers,
-  Repeat,
-  CreditCard as CardIcon,
-  Landmark,
-  Users,
-  Calendar,
   Lock,
+  ArrowDownCircle,
+  ArrowUpCircle,
+  ArrowLeftRight,
+  ListOrdered,
+  SlidersHorizontal,
+  Landmark,
+  X,
 } from 'lucide-react';
 
 interface TransactionsViewProps {
@@ -36,7 +38,18 @@ interface TransactionsViewProps {
   viewFilter: GlobalViewFilter;
   dateFilterMode: 'dueDate' | 'registrationDate';
   sessionRole?: 'me' | 'partner';
-  onOpenNewTx: (type: 'expense' | 'income') => void;
+  initialAccountFilter?: string;
+  onClearAccountFilter?: () => void;
+  /** Sub-aba ativa (controlada pelo App para a Topbar acompanhar) */
+  typeFilter: 'all' | 'expense' | 'income' | 'transfer';
+  onTypeFilterChange: (value: 'all' | 'expense' | 'income' | 'transfer') => void;
+  /** Busca vinda da Topbar */
+  searchQuery: string;
+  sortMode: 'date-desc' | 'date-asc' | 'amount-desc' | 'alpha';
+  /** Contadores incrementados pela Topbar para abrir filtros / exportar CSV */
+  toggleFiltersTrigger: number;
+  exportTrigger: number;
+  onOpenNewTx: (type: 'expense' | 'income', method?: PaymentMethod) => void;
   onEditTx: (tx: Transaction) => void;
   onDuplicateTx: (tx: Transaction) => void;
   onDeleteTx: (tx: Transaction) => void;
@@ -49,34 +62,57 @@ export function TransactionsView({
   viewFilter,
   dateFilterMode,
   sessionRole = 'me',
+  initialAccountFilter,
+  onClearAccountFilter,
+  typeFilter,
+  onTypeFilterChange,
+  searchQuery,
+  sortMode,
+  toggleFiltersTrigger,
+  exportTrigger,
   onOpenNewTx,
   onEditTx,
   onDuplicateTx,
   onDeleteTx,
   onToggleTxStatus,
 }: TransactionsViewProps) {
-  const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'expense' | 'income' | 'transfer'>('all');
+  const search = searchQuery;
+  const setTypeFilter = onTypeFilterChange;
   const [statusFilter, setStatusFilter] = useState<'all' | 'paid' | 'pending'>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
-  const [methodFilter, setMethodFilter] = useState<'all' | 'account' | 'credit_card'>('all');
+  const [accountFilter, setAccountFilter] = useState<string>(initialAccountFilter || 'all');
+  const [showFilters, setShowFilters] = useState(false);
 
-  const meMember = workspace.members.find((m) => m.role === 'me') || { name: 'Você' };
-  const partnerMember = workspace.members.find((m) => m.role === 'partner') || { name: 'Namorada' };
+  React.useEffect(() => {
+    if (initialAccountFilter) {
+      setAccountFilter(initialAccountFilter);
+    }
+  }, [initialAccountFilter]);
+
+  const meMember = workspace.members.find((m) => m.role === 'me') || {
+    name: 'Membro 1',
+  };
+  const partnerMember = workspace.members.find((m) => m.role === 'partner') || {
+    name: 'Membro 2',
+  };
 
   const filtered = workspace.transactions
     .filter((tx) => {
       if (!doesTransactionMatchView(tx, viewFilter)) return false;
 
       const refMonth =
-        tx.paymentMethod === 'credit_card' && tx.invoiceMonth && dateFilterMode === 'dueDate'
+        tx.paymentMethod === 'credit_card' &&
+        tx.invoiceMonth &&
+        dateFilterMode === 'dueDate'
           ? tx.invoiceMonth
-          : (dateFilterMode === 'dueDate' ? tx.dueDate : tx.registrationDate).slice(0, 7);
+          : (dateFilterMode === 'dueDate' ? tx.dueDate : tx.registrationDate).slice(
+              0,
+              7
+            );
 
       if (refMonth !== selectedMonth) return false;
       if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
       if (statusFilter !== 'all' && tx.status !== statusFilter) return false;
-      if (methodFilter !== 'all' && tx.paymentMethod !== methodFilter) return false;
       if (
         categoryFilter !== 'all' &&
         tx.categoryId !== categoryFilter &&
@@ -84,398 +120,417 @@ export function TransactionsView({
       ) {
         return false;
       }
+      if (accountFilter !== 'all') {
+        const matchesAcc =
+          tx.accountId === accountFilter || tx.destinationAccountId === accountFilter;
+        if (!matchesAcc) return false;
+      }
       if (
         search.trim() &&
-        !tx.description.toLowerCase().includes(search.toLowerCase())
+        !tx.description.toLowerCase().includes(search.trim().toLowerCase())
       ) {
         return false;
       }
       return true;
     })
-    .sort((a, b) => b.dueDate.localeCompare(a.dueDate));
+    .sort((a, b) => {
+      switch (sortMode) {
+        case 'date-asc':
+          return a.dueDate.localeCompare(b.dueDate);
+        case 'amount-desc':
+          return (
+            getEffectiveTransactionAmount(b, viewFilter) -
+            getEffectiveTransactionAmount(a, viewFilter)
+          );
+        case 'alpha':
+          return a.description.localeCompare(b.description, 'pt-BR');
+        default:
+          return b.dueDate.localeCompare(a.dueDate);
+      }
+    });
 
-  const totalIncome = filtered
-    .filter((t) => t.type === 'income')
-    .reduce((acc, t) => acc + getEffectiveTransactionAmount(t, viewFilter), 0);
+  let paidSum = 0;
+  let pendingSum = 0;
+  let incomeSum = 0;
+  let expenseSum = 0;
 
-  const totalExpense = filtered
-    .filter((t) => t.type === 'expense')
-    .reduce((acc, t) => acc + getEffectiveTransactionAmount(t, viewFilter), 0);
+  for (const tx of filtered) {
+    const val = getEffectiveTransactionAmount(tx, viewFilter);
+    if (tx.type === 'income') {
+      incomeSum += val;
+      if (tx.status === 'paid') paidSum += val;
+      else pendingSum += val;
+    } else if (tx.type === 'expense') {
+      expenseSum += val;
+      if (tx.status === 'paid') paidSum -= val;
+      else pendingSum -= val;
+    }
+  }
+
+  const netSum =
+    typeFilter === 'expense'
+      ? expenseSum
+      : typeFilter === 'income'
+      ? incomeSum
+      : incomeSum - expenseSum;
 
   const handleExportCSV = () => {
     const headers = [
       'Descricao',
       'Tipo',
-      'Valor Total',
-      'Valor Filtrado',
-      'Data Registro',
-      'Data Vencimento',
+      'Valor',
+      'Data_Lancamento',
+      'Data_Vencimento',
       'Status',
-      'Metodo',
+      'Meio',
       'Responsavel',
     ];
-    const rows = filtered.map((tx) => [
-      `"${tx.description.replace(/"/g, '""')}"`,
-      tx.type,
-      tx.amount.toFixed(2),
-      getEffectiveTransactionAmount(tx, viewFilter).toFixed(2),
-      tx.registrationDate,
-      tx.dueDate,
-      tx.status,
-      tx.paymentMethod,
-      tx.responsibility,
+    const rows = filtered.map((t) => [
+      `"${t.description.replace(/"/g, '""')}"`,
+      t.type,
+      t.amount.toFixed(2),
+      t.registrationDate,
+      t.dueDate,
+      t.status,
+      t.paymentMethod,
+      t.responsibility,
     ]);
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
+    const csv = [headers.join(';'), ...rows.map((r) => r.join(';'))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `extrato-${selectedMonth}.csv`);
-    document.body.appendChild(link);
+    link.href = url;
+    link.download = `transacoes_${selectedMonth}.csv`;
     link.click();
-    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
+  // Gatilhos vindos da Topbar (Filtrar / Exportar CSV)
+  const handleExportRef = React.useRef(handleExportCSV);
+  handleExportRef.current = handleExportCSV;
+  // Compara com o valor visto na montagem para não reagir a cliques antigos ao voltar para a aba
+  const lastFiltersTrigger = React.useRef(toggleFiltersTrigger);
+  const lastExportTrigger = React.useRef(exportTrigger);
+  React.useEffect(() => {
+    if (toggleFiltersTrigger !== lastFiltersTrigger.current) {
+      lastFiltersTrigger.current = toggleFiltersTrigger;
+      setShowFilters((prev) => !prev);
+    }
+  }, [toggleFiltersTrigger]);
+  React.useEffect(() => {
+    if (exportTrigger !== lastExportTrigger.current) {
+      lastExportTrigger.current = exportTrigger;
+      handleExportRef.current();
+    }
+  }, [exportTrigger]);
+
+  const activeThemeColor =
+    typeFilter === 'expense'
+      ? '#D94332'
+      : typeFilter === 'income'
+      ? '#109868'
+      : typeFilter === 'transfer'
+      ? '#F0B400'
+      : '#1877F2';
+
   return (
-    <div className="space-y-6">
-      {/* Barra Superior de Ações e Resumo Rápido */}
-      <div className="liquid-glass rounded-3xl p-5 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-extrabold text-white">Extrato & Lançamentos</h2>
-          <p className="text-xs text-slate-300">
-            CRUD completo: crie, duplique abrindo o modal, edite ou exclua qualquer operação
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={handleExportCSV}
-            className="px-3.5 py-2.5 rounded-2xl liquid-glass-interactive text-xs font-bold text-slate-200 hover:text-white flex items-center gap-1.5 cursor-pointer"
-          >
-            <Download size={15} />
-            Exportar CSV
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenNewTx('income')}
-            className="px-4 py-2.5 rounded-2xl btn-vivid-emerald text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus size={15} />
-            Nova Receita
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenNewTx('expense')}
-            className="px-4 py-2.5 rounded-2xl btn-vivid-crimson text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus size={15} />
-            Nova Despesa
-          </button>
+    <div className="space-y-4 animate-screen-slide">
+      {/* Sub-abas (padrão Minhas Finanças): Despesas | Receitas | Transferências | Extrato.
+          Busca, filtros, exportar e "+" ficam na Topbar única. */}
+      <div className="mf-card rounded-2xl p-2">
+        <div className="grid grid-cols-4 gap-1 bg-slate-100 dark:bg-black/20 p-1 rounded-xl">
+          {(
+            [
+              { id: 'expense', label: 'Despesas', icon: ArrowDownCircle, vivid: 'btn-vivid-crimson' },
+              { id: 'income', label: 'Receitas', icon: ArrowUpCircle, vivid: 'btn-vivid-emerald' },
+              { id: 'transfer', label: 'Transferências', icon: ArrowLeftRight, vivid: 'btn-vivid-amber' },
+              { id: 'all', label: 'Extrato', icon: ListOrdered, vivid: 'btn-vivid-blue' },
+            ] as const
+          ).map(({ id, label, icon: Icon, vivid }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTypeFilter(id)}
+              className={`py-2 px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                typeFilter === id
+                  ? `${vivid} on-vivid`
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Icon size={14} />
+              <span className="truncate">{label}</span>
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Filtros Nativos Liquid Glass */}
-      <div className="liquid-glass rounded-3xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="lg:col-span-2">
-          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-            Buscar por descrição
-          </label>
-          <div className="relative">
-            <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Ex: Supermercado, Aluguel, Smart TV..."
-              className="w-full liquid-input rounded-2xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-400"
-            />
-          </div>
+      {/* Painel Expansível de Filtros */}
+      {showFilters && (
+        <div className="mf-card rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 animate-screen-slide">
+          <AppSelect
+            label="Conta Bancária / Carteira"
+            value={accountFilter}
+            onChange={(v) => {
+              setAccountFilter(v);
+              if (v === 'all') onClearAccountFilter?.();
+            }}
+            options={[
+              {
+                value: 'all',
+                label: 'Todas as Contas',
+                icon: 'Layers',
+                color: '#1877F2',
+              },
+              ...workspace.accounts.map((a) => {
+                const parent = a.parentAccountId
+                  ? workspace.accounts.find((p) => p.id === a.parentAccountId)
+                  : null;
+                return {
+                  value: a.id,
+                  label: parent ? `${parent.name} › ${a.name}` : a.name,
+                  icon: a.icon,
+                  color: a.color,
+                };
+              }),
+            ]}
+          />
+
+          <AppSelect
+            label="Categoria"
+            value={categoryFilter}
+            onChange={setCategoryFilter}
+            options={[
+              {
+                value: 'all',
+                label: 'Todas as Categorias',
+                icon: 'Layers',
+                color: '#1877F2',
+              },
+              ...workspace.categories
+                .filter((c) => !c.parentId)
+                .map((c) => ({
+                  value: c.id,
+                  label: c.name,
+                  icon: c.icon,
+                  color: c.color,
+                })),
+            ]}
+          />
+
+          <AppSelect
+            label="Situação"
+            value={statusFilter}
+            onChange={(v) => setStatusFilter(v as any)}
+            options={[
+              {
+                value: 'all',
+                label: 'Todas (Efetivadas e Pendentes)',
+                icon: 'Filter',
+                color: '#1877F2',
+              },
+              {
+                value: 'paid',
+                label: 'Somente Efetivadas',
+                icon: 'CheckCircle2',
+                color: '#109868',
+              },
+              {
+                value: 'pending',
+                label: 'Somente Pendentes',
+                icon: 'Clock',
+                color: '#F0B400',
+              },
+            ]}
+          />
         </div>
+      )}
 
-        <LiquidSelect
-          label="Tipo de Operação"
-          value={typeFilter}
-          onChange={(v) => setTypeFilter(v as typeof typeFilter)}
-          options={[
-            { value: 'all', label: 'Todos os Tipos', icon: 'Layers', color: '#0052FF' },
-            { value: 'expense', label: 'Apenas Despesas', icon: 'TrendingDown', color: '#FF1744' },
-            { value: 'income', label: 'Apenas Receitas', icon: 'TrendingUp', color: '#00E676' },
-            { value: 'transfer', label: 'Transferências', icon: 'ArrowLeftRight', color: '#00D4FF' },
-          ]}
-        />
-
-        <LiquidSelect
-          label="Categoria"
-          value={categoryFilter}
-          onChange={setCategoryFilter}
-          searchable
-          options={[
-            { value: 'all', label: 'Todas as Categorias', icon: 'Layers', color: '#0052FF' },
-            ...workspace.categories.map((c) => ({
-              value: c.id,
-              label: c.parentId ? `↳ ${c.name}` : c.name,
-              icon: c.icon,
-              color: c.color,
-            })),
-          ]}
-        />
-
-        <LiquidSelect
-          label="Status / Meio"
-          value={`${statusFilter}:${methodFilter}`}
-          onChange={(val) => {
-            const [s, m] = val.split(':');
-            setStatusFilter(s as typeof statusFilter);
-            setMethodFilter(m as typeof methodFilter);
-          }}
-          options={[
-            { value: 'all:all', label: 'Todos Status & Meios', icon: 'Wallet', color: '#0052FF' },
-            { value: 'paid:all', label: 'Somente Efetivados (Pagos)', icon: 'ShieldCheck', color: '#00E676' },
-            { value: 'pending:all', label: 'Somente Pendentes', icon: 'Clock', color: '#FFB300' },
-            { value: 'all:credit_card', label: 'Compras no Cartão', icon: 'CreditCard', color: '#7C3AED' },
-            { value: 'all:account', label: 'Débito / PIX / Conta', icon: 'Landmark', color: '#00D4FF' },
-          ]}
-        />
-      </div>
-
-      {/* Resumo dos itens filtrados */}
-      <div className="grid grid-cols-3 gap-3">
-        <div className="liquid-glass rounded-2xl p-3.5 text-center">
-          <div className="text-[11px] text-slate-400 uppercase font-bold">Entradas Filtradas</div>
-          <div className="text-base sm:text-lg font-extrabold text-[#00E676]">
-            {formatCurrency(totalIncome)}
+      {/* Pill Indicando Filtro de Conta Ativo */}
+      {accountFilter !== 'all' && (
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-[#1877F2]/15 border border-[#1877F2]/30 text-xs text-[#60A5FA]">
+          <div className="flex items-center gap-2 min-w-0">
+            <Landmark size={14} className="shrink-0" />
+            <span className="truncate">
+              Exibindo extrato da conta:{' '}
+              <strong className="text-white">
+                {workspace.accounts.find((a) => a.id === accountFilter)?.name || 'Conta'}
+              </strong>
+            </span>
           </div>
-        </div>
-        <div className="liquid-glass rounded-2xl p-3.5 text-center">
-          <div className="text-[11px] text-slate-400 uppercase font-bold">Saídas Filtradas</div>
-          <div className="text-base sm:text-lg font-extrabold text-[#FF5252]">
-            {formatCurrency(totalExpense)}
-          </div>
-        </div>
-        <div className="liquid-glass rounded-2xl p-3.5 text-center">
-          <div className="text-[11px] text-slate-400 uppercase font-bold">Saldo Filtrado</div>
-          <div
-            className={`text-base sm:text-lg font-extrabold ${
-              totalIncome - totalExpense >= 0 ? 'text-[#00D4FF]' : 'text-[#FF5252]'
-            }`}
+          <button
+            type="button"
+            onClick={() => {
+              setAccountFilter('all');
+              onClearAccountFilter?.();
+            }}
+            className="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer transition shrink-0"
           >
-            {formatCurrency(totalIncome - totalExpense)}
-          </div>
+            <X size={12} />
+            Remover filtro
+          </button>
         </div>
-      </div>
+      )}
 
-      {/* Lista de Transações */}
-      <div className="liquid-glass rounded-3xl overflow-hidden">
+      {/* Lista de Transações (Grade de 3 Zonas Limpa estilo Minhas Finanças) */}
+      <div className="mf-card rounded-2xl overflow-hidden">
         {filtered.length === 0 ? (
-          <div className="py-16 text-center space-y-3">
-            <div className="text-sm font-bold text-white">
-              Nenhum lançamento encontrado para os filtros aplicados
+          <div className="p-12 text-center space-y-2">
+            <div className="w-12 h-12 rounded-full bg-black/20 flex items-center justify-center mx-auto text-slate-400">
+              <ListOrdered size={22} />
             </div>
-            <p className="text-xs text-slate-400">
-              Adicione uma nova receita ou despesa ou limpe os filtros acima.
+            <div className="text-sm font-bold text-white">
+              Nenhuma transação encontrada
+            </div>
+            <p className="text-xs text-slate-400 max-w-sm mx-auto">
+              Não há registros para este mês com os filtros selecionados.
             </p>
           </div>
         ) : (
           <div className="divide-y divide-white/10">
             {filtered.map((tx) => {
               const cat = workspace.categories.find((c) => c.id === tx.categoryId);
-              const subcat = workspace.categories.find((c) => c.id === tx.subcategoryId);
+              const subcat = workspace.categories.find(
+                (c) => c.id === tx.subcategoryId
+              );
               const acc = workspace.accounts.find((a) => a.id === tx.accountId);
               const card = workspace.cards.find((c) => c.id === tx.cardId);
               const effectiveAmount = getEffectiveTransactionAmount(tx, viewFilter);
+              const isPrivateToPartner =
+                tx.responsibility !== 'split' && tx.responsibility !== sessionRole;
 
               return (
                 <div
                   key={tx.id}
-                  className="p-4 sm:px-6 hover:bg-white/[0.05] transition flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  className="px-4 py-3.5 hover:bg-white/[0.04] transition flex items-center justify-between gap-3"
                 >
-                  <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-                    {/* Botão Status 1-clique */}
-                    <button
-                      type="button"
-                      disabled={tx.responsibility !== 'split' && tx.responsibility !== sessionRole}
-                      onClick={() => onToggleTxStatus(tx)}
-                      title={
-                        tx.responsibility !== 'split' && tx.responsibility !== sessionRole
-                          ? 'Lançamento privado do seu par'
-                          : tx.status === 'paid'
-                          ? 'Efetivado (Clique para voltar p/ Pendente)'
-                          : 'Pendente (Clique para dar baixa)'
-                      }
-                      className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 border transition ${
-                        tx.responsibility !== 'split' && tx.responsibility !== sessionRole
-                          ? 'opacity-60 cursor-not-allowed '
-                          : 'cursor-pointer '
-                      }${
-                        tx.status === 'paid'
-                          ? 'bg-[#00E676]/20 border-[#00E676]/60 text-[#00E676]'
-                          : 'bg-[#FFB300]/20 border-[#FFB300]/60 text-[#FFB300]'
-                      }`}
-                    >
-                      {tx.status === 'paid' ? <CheckCircle2 size={18} /> : <Clock size={18} />}
-                    </button>
-
-                    {/* Ícone da Categoria */}
+                  {/* ZONA 1 (Esquerda): Avatar Circular Sólido da Categoria (40x40px) */}
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
                     <span
-                      className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
-                      style={{
-                        backgroundColor: `${cat?.color || '#0052FF'}28`,
-                        color: cat?.color || '#0052FF',
-                        border: `1px solid ${cat?.color || '#0052FF'}55`,
-                      }}
+                      className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 on-vivid shadow-xs"
+                      style={{ backgroundColor: cat?.color || '#1877F2' }}
                     >
                       <DynamicIcon name={cat?.icon || 'Wallet'} size={18} />
                     </span>
 
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold text-white">{tx.description}</span>
-
-                        {/* Badge Parcela / Fixo (Sólido com texto branco para alto contraste no Light e Dark) */}
-                        {tx.recurrenceType === 'installment' && (
-                          <span className="px-2.5 py-0.5 rounded-full bg-[#7C3AED] on-vivid text-[10px] font-bold flex items-center gap-1 shadow-xs">
-                            <Layers size={11} /> Parcela {tx.installmentNumber}/{tx.totalInstallments}
+                    {/* ZONA 2 (Centro): Linha 1 (Descrição) + Linha 2 (Conta/Cartão + Categoria + Split) */}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs sm:text-sm font-bold text-white truncate">
+                          {tx.description}
+                        </span>
+                        {tx.totalInstallments && tx.totalInstallments > 1 && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-white/10 text-slate-300 text-[10px] font-bold shrink-0">
+                            {tx.installmentNumber}/{tx.totalInstallments}
                           </span>
                         )}
-                        {tx.recurrenceType === 'fixed' && (
-                          <span className="px-2.5 py-0.5 rounded-full bg-[#10B981] on-vivid text-[10px] font-bold flex items-center gap-1 shadow-xs">
-                            <Repeat size={11} /> Fixo
+                        {tx.refundedTransactionId && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-[10px] font-bold shrink-0">
+                            Estorno
                           </span>
                         )}
-
-                        {/* Badge Responsável / Split */}
-                        {tx.responsibility === 'split' ? (
-                          <span className="px-2.5 py-0.5 rounded-full bg-[#6366F1] on-vivid text-[10px] font-bold flex items-center gap-1 shadow-xs">
-                            <Users size={11} /> Split ({meMember.name} {formatCurrency(tx.myShareAmount)} /{' '}
-                            {partnerMember.name} {formatCurrency(tx.partnerShareAmount)})
+                        {tx.isAdvancePayment && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-[10px] font-bold shrink-0">
+                            Adiantado
                           </span>
-                        ) : (
-                          <span
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold on-vivid shadow-xs ${
-                              tx.responsibility === 'me'
-                                ? 'bg-[#2563EB]'
-                                : 'bg-[#EC4899]'
-                            }`}
-                          >
-                            {tx.responsibility === 'me' ? meMember.name : partnerMember.name}
+                        )}
+                        {tx.responsibility === 'split' && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-[#1877F2]/15 text-[#1877F2] dark:text-[#60A5FA] text-[10px] font-bold shrink-0">
+                            Casal
                           </span>
                         )}
                       </div>
 
-                      {/* Metadados: Datas, Categoria, Conta/Cartão e Tags */}
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
-                        <span className="flex items-center gap-1">
-                          <Calendar size={12} className="text-[#2563EB]" />
-                          Registro: <strong className="text-slate-200">{formatDateBR(tx.registrationDate)}</strong>
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Calendar size={12} className="text-slate-400" />
-                          Vencimento: <strong className="text-slate-200">{formatDateBR(tx.dueDate)}</strong>
-                        </span>
-                        <span>
-                          • {cat?.name || 'Transferência'}
-                          {subcat ? ` > ${subcat.name}` : ''}
-                        </span>
-                        <span className="flex items-center gap-1 text-slate-300">
-                          {tx.paymentMethod === 'credit_card' ? (
-                            <>
-                              <CardIcon size={12} className="text-[#7C3AED]" />
-                              {card?.name || 'Cartão'} (Fatura {tx.invoiceMonth})
-                            </>
-                          ) : (
-                            <>
-                              <Landmark size={12} className="text-[#2563EB]" />
-                              {acc?.name || 'Conta'}
-                            </>
-                          )}
-                        </span>
+                      <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                        {tx.paymentMethod === 'credit_card'
+                          ? `${card?.name || 'Cartão'}${card?.lastFourDigits ? ` (•••• ${card.lastFourDigits})` : ''} • Fatura ${tx.invoiceMonth || ''}`
+                          : acc?.name || 'Conta'}{' '}
+                        • {cat?.name || 'Transferência'}
+                        {subcat ? ` > ${subcat.name}` : ''}
                       </div>
-
-                      {tx.tags.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 pt-0.5">
-                          {tx.tags.map((tid) => {
-                            const tagObj = workspace.tags.find((t) => t.id === tid);
-                            if (!tagObj) return null;
-                            return (
-                              <span
-                                key={tid}
-                                className="text-[10px] font-bold px-2.5 py-0.5 rounded-full on-vivid shadow-xs"
-                                style={{
-                                  backgroundColor: tagObj.color,
-                                }}
-                              >
-                                #{tagObj.name}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      )}
                     </div>
                   </div>
 
-                  {/* Valor e Botões de Ação (Duplicar abrindo Modal, Editar, Excluir) */}
-                  <div className="flex items-center justify-between sm:justify-end gap-4 pt-2 sm:pt-0 border-t sm:border-t-0 border-white/10">
-                    <div className="text-left sm:text-right">
+                  {/* ZONA 3 (Direita): Valor + Data/Status + Ações */}
+                  <div className="flex items-center gap-3 shrink-0">
+                    <div className="text-right">
                       <div
-                        className={`text-base font-extrabold ${
+                        className={`text-xs sm:text-sm font-extrabold whitespace-nowrap ${
                           tx.type === 'income'
-                            ? 'text-[#00E676]'
+                            ? 'text-[#109868]'
                             : tx.type === 'expense'
-                            ? 'text-[#FF5252]'
-                            : 'text-[#00D4FF]'
+                            ? 'text-[#D94332]'
+                            : 'text-[#1877F2]'
                         }`}
                       >
                         {tx.type === 'expense' ? '-' : '+'}
                         {formatCurrency(effectiveAmount)}
                       </div>
-                      {viewFilter !== 'all' && tx.responsibility === 'split' && (
-                        <div className="text-[10px] text-slate-400">
-                          Total cheio: {formatCurrency(tx.amount)}
-                        </div>
-                      )}
+
+                      <div className="text-[11px] text-slate-400 flex items-center justify-end gap-1 mt-0.5">
+                        <span>{formatDateBR(tx.dueDate).slice(0, 5)}</span>
+                        <button
+                          type="button"
+                          disabled={isPrivateToPartner}
+                          onClick={() => onToggleTxStatus(tx)}
+                          title={
+                            tx.status === 'paid'
+                              ? 'Efetivada (clique para pendente)'
+                              : 'Pendente (clique para efetivar)'
+                          }
+                          className={`inline-flex items-center ${
+                            isPrivateToPartner
+                              ? 'opacity-50 cursor-not-allowed'
+                              : 'cursor-pointer hover:scale-110 transition'
+                          }`}
+                        >
+                          {tx.status === 'paid' ? (
+                            <CheckCircle2 size={13} className="text-[#109868]" />
+                          ) : (
+                            <Clock size={13} className="text-amber-500" />
+                          )}
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    {/* Ações (Duplicar, Editar, Excluir) */}
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => onDuplicateTx(tx)}
-                        title="Duplicar abrindo formulário para escolher nova data"
-                        className="px-2.5 py-2 rounded-xl liquid-glass-interactive text-xs font-semibold text-[#2563EB] dark:text-[#60A5FA] hover:bg-[#2563EB] hover:text-white dark:hover:text-white flex items-center gap-1 cursor-pointer transition"
+                        title="Duplicar lançamento"
+                        className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400 hover:text-[#1877F2] cursor-pointer transition"
                       >
                         <Copy size={14} />
-                        <span className="hidden md:inline">Duplicar</span>
                       </button>
 
-                      {tx.responsibility !== 'split' && tx.responsibility !== sessionRole ? (
+                      {isPrivateToPartner ? (
                         <span
-                          className="px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[10px] font-semibold text-slate-400 flex items-center gap-1"
-                          title="Lançamento privado do seu par (apenas visualização)"
+                          className="p-1.5 text-slate-400"
+                          title={`Privado de ${
+                            tx.responsibility === 'me'
+                              ? meMember.name
+                              : partnerMember.name
+                          }`}
                         >
-                          <Lock size={12} className="text-[#EC4899]" />
-                          Privado
+                          <Lock size={14} />
                         </span>
                       ) : (
                         <>
                           <button
                             type="button"
                             onClick={() => onEditTx(tx)}
-                            title="Editar lançamento"
-                            className="p-2 rounded-xl liquid-glass-interactive text-slate-600 dark:text-slate-200 hover:text-black dark:hover:text-white cursor-pointer"
+                            title="Editar"
+                            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer transition"
                           >
-                            <Edit3 size={15} />
+                            <Edit3 size={14} />
                           </button>
-
                           <button
                             type="button"
                             onClick={() => onDeleteTx(tx)}
-                            title="Excluir lançamento"
-                            className="p-2 rounded-xl liquid-glass-interactive text-rose-500 hover:text-[#F43F5E] cursor-pointer"
+                            title="Excluir"
+                            className="p-1.5 rounded-lg hover:bg-[#D94332]/15 text-slate-500 dark:text-slate-400 hover:text-[#D94332] cursor-pointer transition"
                           >
-                            <Trash2 size={15} />
+                            <Trash2 size={14} />
                           </button>
                         </>
                       )}
@@ -486,6 +541,36 @@ export function TransactionsView({
             })}
           </div>
         )}
+
+        {/* Rodapé Resumo Fixo (Fiel ao IMG_2155: Efetivadas, Pendentes e Pílula de Total) */}
+        <div className="px-4 py-3 bg-black/25 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-4 text-xs">
+            <div className="flex items-center gap-1.5">
+              <CheckCircle2 size={14} className="text-[#109868] shrink-0" />
+              <span className="text-slate-400">Efetivadas:</span>
+              <strong className="text-white whitespace-nowrap">
+                {formatCurrency(Math.abs(paidSum))}
+              </strong>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Clock size={14} className="text-amber-500 shrink-0" />
+              <span className="text-slate-400">Pendentes:</span>
+              <strong className="text-white whitespace-nowrap">
+                {formatCurrency(Math.abs(pendingSum))}
+              </strong>
+            </div>
+          </div>
+
+          <div
+            className="px-3.5 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap"
+            style={{
+              backgroundColor: `${activeThemeColor}20`,
+              color: activeThemeColor,
+            }}
+          >
+            Total: {formatCurrency(netSum)}
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 import React from 'react';
 import { SeriesDeleteScope, Transaction } from '../types/finance';
-import { LiquidModal } from './ui/LiquidModal';
+import { AppModal } from './ui/AppModal';
 import { formatCurrency, formatDateBR } from '../lib/financeUtils';
 import { Trash2, AlertTriangle, Calendar, Layers } from 'lucide-react';
 
@@ -23,7 +23,7 @@ export function DeleteTransactionModal({
     transaction.recurrenceType !== 'single' && Boolean(transaction.seriesId);
 
   return (
-    <LiquidModal
+    <AppModal
       isOpen={isOpen}
       onClose={onClose}
       title="Excluir Lançamento"
@@ -67,7 +67,7 @@ export function DeleteTransactionModal({
                 onConfirmDelete(transaction, 'only_this');
                 onClose();
               }}
-              className="w-full p-3.5 rounded-2xl liquid-glass-interactive border border-white/15 hover:border-white/40 text-left cursor-pointer transition"
+              className="w-full p-3.5 rounded-2xl mf-card-interactive border border-white/15 hover:border-white/40 text-left cursor-pointer transition"
             >
               <div className="text-xs font-bold text-white">
                 1. Somente esta parcela / ocorrência específica
@@ -83,7 +83,7 @@ export function DeleteTransactionModal({
                 onConfirmDelete(transaction, 'this_and_future');
                 onClose();
               }}
-              className="w-full p-3.5 rounded-2xl liquid-glass-interactive border border-[#FFB300]/40 hover:border-[#FFB300] text-left cursor-pointer transition"
+              className="w-full p-3.5 rounded-2xl mf-card-interactive border border-[#FFB300]/40 hover:border-[#FFB300] text-left cursor-pointer transition"
             >
               <div className="text-xs font-bold text-[#FFB300]">
                 2. Desta parcela em diante (atual + futuras)
@@ -120,7 +120,7 @@ export function DeleteTransactionModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl liquid-glass-interactive text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
+            className="px-4 py-2 rounded-xl mf-card-interactive text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
           >
             Cancelar
           </button>
@@ -139,6 +139,6 @@ export function DeleteTransactionModal({
           )}
         </div>
       </div>
-    </LiquidModal>
+    </AppModal>
   );
 }

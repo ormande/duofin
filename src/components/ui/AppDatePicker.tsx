@@ -16,23 +16,26 @@ import {
 import { ptBR } from 'date-fns/locale';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react';
 
-interface LiquidDatePickerProps {
+interface AppDatePickerProps {
   label?: string;
   value: string; // YYYY-MM-DD
   onChange: (dateStr: string) => void;
   accentColor?: string;
   helperText?: string;
+  /** Variante sem caixa (linha limpa, estilo Minhas Finanças) */
+  plain?: boolean;
 }
 
 const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
-export function LiquidDatePicker({
+export function AppDatePicker({
   label,
   value,
   onChange,
-  accentColor = '#0052FF',
+  accentColor = '#1877F2',
   helperText,
-}: LiquidDatePickerProps) {
+  plain = false,
+}: AppDatePickerProps) {
   const [isOpen, setIsOpen] = useState(false);
   const selectedDate = value ? parseISO(value) : new Date();
   const [viewMonth, setViewMonth] = useState<Date>(startOfMonth(selectedDate));
@@ -75,8 +78,8 @@ export function LiquidDatePicker({
 
   return (
     <div ref={containerRef} className="relative">
-      {label && (
-        <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+      {label && !plain && (
+        <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
           {label}
         </label>
       )}
@@ -84,38 +87,50 @@ export function LiquidDatePicker({
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className="w-full liquid-input rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:border-white/30 transition-all"
+        className={
+          plain
+            ? 'w-full py-1 flex items-center justify-between gap-3 text-left cursor-pointer'
+            : 'w-full mf-input rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:border-slate-400 dark:hover:border-white/30 transition-all'
+        }
       >
+        {plain ? (
+          <>
+            <span className="text-sm font-medium text-slate-700 dark:text-slate-200">{label}</span>
+            <span className="text-sm font-semibold text-slate-900 dark:text-white">
+              {value ? format(parseISO(value), 'dd/MM/yyyy') : 'Escolher'}
+            </span>
+          </>
+        ) : (
+        <>
         <div className="flex items-center gap-2.5">
           <span
             className="w-7 h-7 rounded-xl flex items-center justify-center shrink-0"
             style={{
-              backgroundColor: `${accentColor}26`,
+              backgroundColor: `${accentColor}22`,
               color: accentColor,
-              border: `1px solid ${accentColor}55`,
             }}
           >
             <CalendarIcon size={15} />
           </span>
-          <div>
-            <div className="text-sm font-semibold text-white">
-              {value ? format(parseISO(value), "dd 'de' MMM, yyyy", { locale: ptBR }) : 'Escolher data'}
-            </div>
-          </div>
+          <span className="text-sm font-bold text-slate-800 dark:text-white">
+            {value ? format(parseISO(value), 'dd/MM/yyyy') : 'Escolher data'}
+          </span>
         </div>
-        <span className="text-[11px] font-medium px-2 py-0.5 rounded-lg bg-white/8 text-slate-300">
-          {value ? format(parseISO(value), 'dd/MM/yyyy') : '--/--/----'}
+        <span className="text-xs text-slate-500 dark:text-slate-400 capitalize">
+          {value ? format(parseISO(value), 'EEE', { locale: ptBR }) : ''}
         </span>
+        </>
+        )}
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 mt-2 w-76 sm:w-80 z-50 liquid-glass-elevated rounded-3xl border border-white/25 p-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+        <div className="absolute right-0 mt-2 w-76 max-w-[calc(100vw-3rem)] sm:w-80 z-50 bg-white dark:bg-[#1E293B] rounded-[24px] border border-slate-200 dark:border-slate-700/80 p-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
           {/* Quick Shortcuts */}
-          <div className="flex items-center gap-1.5 mb-3 pb-2.5 border-b border-white/10">
+          <div className="flex items-center gap-1.5 mb-3 pb-2.5 border-b border-slate-200 dark:border-slate-700">
             <button
               type="button"
               onClick={() => handleSelectDay(new Date())}
-              className="flex-1 py-1.5 px-2 rounded-xl bg-[#2563EB]/15 hover:bg-[#2563EB]/25 border border-[#2563EB]/40 text-[11px] font-semibold text-[#2563EB] dark:text-[#60A5FA] cursor-pointer transition"
+              className="flex-1 py-1.5 px-2 rounded-xl bg-[#1877F2]/15 hover:bg-[#1877F2]/25 border border-[#1877F2]/40 text-[11px] font-bold text-[#1877F2] dark:text-[#60A5FA] cursor-pointer transition"
             >
               Hoje
             </button>
@@ -140,7 +155,7 @@ export function LiquidDatePicker({
             <button
               type="button"
               onClick={() => setViewMonth(subMonths(viewMonth, 1))}
-              className="w-8 h-8 rounded-xl liquid-glass-interactive flex items-center justify-center text-slate-700 dark:text-slate-200 hover:text-black dark:hover:text-white cursor-pointer"
+              className="w-8 h-8 rounded-xl mf-card-interactive flex items-center justify-center text-slate-700 dark:text-slate-200 hover:text-black dark:hover:text-white cursor-pointer"
             >
               <ChevronLeft size={16} />
             </button>
@@ -148,7 +163,7 @@ export function LiquidDatePicker({
             <button
               type="button"
               onClick={() => setViewMonth(addMonths(viewMonth, 1))}
-              className="w-8 h-8 rounded-xl liquid-glass-interactive flex items-center justify-center text-slate-700 dark:text-slate-200 hover:text-black dark:hover:text-white cursor-pointer"
+              className="w-8 h-8 rounded-xl mf-card-interactive flex items-center justify-center text-slate-700 dark:text-slate-200 hover:text-black dark:hover:text-white cursor-pointer"
             >
               <ChevronRight size={16} />
             </button>

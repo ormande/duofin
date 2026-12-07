@@ -1,0 +1,1 @@
+aqui, em todas as seções, o botão de perfil continua sempre com o mesmo modal.

@@ -1,4 +1,42 @@
-import { WorkspaceData } from '../types/finance';
+import { AccountCategory, WorkspaceData } from '../types/finance';
+
+export const DEFAULT_ACCOUNT_CATEGORIES: AccountCategory[] = [
+  {
+    id: 'cat-acc-checking',
+    name: 'Conta Corrente / Digital',
+    icon: 'Landmark',
+    color: '#1877F2',
+    isInvestment: false,
+  },
+  {
+    id: 'cat-acc-savings',
+    name: 'Poupança / Caixinha',
+    icon: 'PiggyBank',
+    color: '#109868',
+    isInvestment: false,
+  },
+  {
+    id: 'cat-acc-investment',
+    name: 'Investimentos / Corretora',
+    icon: 'TrendingUp',
+    color: '#06B6D4',
+    isInvestment: true,
+  },
+  {
+    id: 'cat-acc-cash',
+    name: 'Carteira Física (Espécie)',
+    icon: 'Wallet',
+    color: '#F0B400',
+    isInvestment: false,
+  },
+  {
+    id: 'cat-acc-benefits',
+    name: 'Vale / Benefícios',
+    icon: 'CreditCard',
+    color: '#8B5CF6',
+    isInvestment: false,
+  },
+];
 
 /**
  * Retorna o banco de dados completamente ZERADO para o casal começar do absoluto zero.
@@ -6,13 +44,15 @@ import { WorkspaceData } from '../types/finance';
  */
 export function getInitialSeedData(): WorkspaceData {
   return {
-    updatedAt: new Date().toISOString(),
+    updatedAt: '1970-01-01T00:00:00.000Z',
+    roomToken: '',
+    registeredUsers: [],
     members: [
       {
         id: 'member-me',
         name: 'Membro 1',
         role: 'me',
-        avatarColor: '#2563EB',
+        avatarColor: '#1877F2',
         email: '',
         isRegistered: false,
       },
@@ -20,13 +60,16 @@ export function getInitialSeedData(): WorkspaceData {
         id: 'member-partner',
         name: 'Membro 2',
         role: 'partner',
-        avatarColor: '#EC4899',
+        avatarColor: '#E11D48',
         email: '',
         isRegistered: false,
       },
     ],
     accounts: [],
+    accountMonthBalances: [],
+    accountCategories: [...DEFAULT_ACCOUNT_CATEGORIES],
     cards: [],
+    creditCardMonths: [],
     invoicePayments: [],
     transactions: [],
     budgets: [],

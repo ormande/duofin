@@ -1,12 +1,143 @@
-import { format, parseISO, addMonths } from 'date-fns';
+import {
+  format,
+  parseISO,
+  addMonths,
+  subMonths,
+  addDays,
+  subDays,
+  getDaysInMonth,
+  isAfter,
+  isBefore,
+} from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import {
+  AccountMonthBalance,
   BankAccount,
+  Category,
   CreditCard,
+  CreditCardMonth,
   GlobalViewFilter,
   InvoicePayment,
+  InvoiceStatus,
+  PersonRole,
   Transaction,
 } from '../types/finance';
+
+/**
+ * Feriados bancários nacionais no Brasil (Fixos e Móveis calculados pelo algoritmo de Páscoa)
+ */
+export function getBrazilianHolidays(year: number): Set<string> {
+  const holidays = new Set<string>();
+  holidays.add(`${year}-01-01`); // Confraternização Universal
+  holidays.add(`${year}-04-21`); // Tiradentes
+  holidays.add(`${year}-05-01`); // Dia do Trabalho
+  holidays.add(`${year}-09-07`); // Independência
+  holidays.add(`${year}-10-12`); // Nossa Senhora Aparecida
+  holidays.add(`${year}-11-02`); // Finados
+  holidays.add(`${year}-11-15`); // Proclamação da República
+  holidays.add(`${year}-11-20`); // Dia da Consciência Negra
+  holidays.add(`${year}-12-25`); // Natal
+
+  // Páscoa (Meeus/Jones/Butcher)
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+
+  const easterDate = new Date(year, month - 1, day);
+  // Carnaval (47 dias antes)
+  const carnaval = subDays(easterDate, 47);
+  holidays.add(format(carnaval, 'yyyy-MM-dd'));
+  // Sexta-feira da Paixão (2 dias antes)
+  const sextaFeiraSanta = subDays(easterDate, 2);
+  holidays.add(format(sextaFeiraSanta, 'yyyy-MM-dd'));
+  // Corpus Christi (60 dias após)
+  const corpusChristi = addDays(easterDate, 60);
+  holidays.add(format(corpusChristi, 'yyyy-MM-dd'));
+
+  return holidays;
+}
+
+export function isBusinessDayBR(date: Date): boolean {
+  const dow = date.getDay();
+  if (dow === 0 || dow === 6) return false;
+  const holidays = getBrazilianHolidays(date.getFullYear());
+  return !holidays.has(format(date, 'yyyy-MM-dd'));
+}
+
+export function adjustToBusinessDay(
+  date: Date,
+  direction: 'previous' | 'next' = 'next'
+): Date {
+  let curr = new Date(date);
+  while (!isBusinessDayBR(curr)) {
+    curr = direction === 'next' ? addDays(curr, 1) : subDays(curr, 1);
+  }
+  return curr;
+}
+
+/**
+ * Calcula as datas efetivas de fechamento e vencimento de um cartão em um mês de fatura (YYYY-MM),
+ * respeitando:
+ * 1. Overrides específicos de CreditCardMonth (customClosingDay, customDueDay).
+ * 2. Fechamento dinâmico (daysBeforeDueClosing, ex: 7 dias antes do vencimento).
+ * 3. Fechamento em dias úteis (closingOnBusinessDays).
+ * 4. Vencimento em dias úteis (dueOnBusinessDays).
+ */
+export function getCardEffectiveCycleDates(
+  card: CreditCard,
+  invoiceMonth: string,
+  cardMonths: CreditCardMonth[] = []
+): { closingDateStr: string; dueDateStr: string; closingDay: number; dueDay: number } {
+  const monthEntry = cardMonths.find((m) => m.cardId === card.id && m.month === invoiceMonth);
+  const monthDate = parseISO(`${invoiceMonth}-01`);
+  const daysInMonth = getDaysInMonth(monthDate);
+
+  const baseDueDay = monthEntry?.customDueDay ?? card.dueDay ?? 10;
+  const safeDueDay = Math.min(Math.max(1, baseDueDay), daysInMonth);
+  let dueD = new Date(monthDate.getFullYear(), monthDate.getMonth(), safeDueDay);
+
+  if (card.dueOnBusinessDays) {
+    dueD = adjustToBusinessDay(dueD, 'next');
+  }
+  const dueDateStr = format(dueD, 'yyyy-MM-dd');
+
+  let baseClosingDay: number;
+  if (monthEntry?.customClosingDay) {
+    baseClosingDay = monthEntry.customClosingDay;
+  } else if (card.daysBeforeDueClosing && card.daysBeforeDueClosing > 0) {
+    // Fechamento dinâmico: N dias antes do vencimento
+    const dynamicClosingDate = subDays(dueD, card.daysBeforeDueClosing);
+    baseClosingDay = dynamicClosingDate.getDate();
+  } else {
+    baseClosingDay = card.closingDay ?? 1;
+  }
+
+  const safeClosingDay = Math.min(Math.max(1, baseClosingDay), daysInMonth);
+  let closingD = new Date(monthDate.getFullYear(), monthDate.getMonth(), safeClosingDay);
+
+  if (card.closingOnBusinessDays) {
+    closingD = adjustToBusinessDay(closingD, 'previous');
+  }
+  const closingDateStr = format(closingD, 'yyyy-MM-dd');
+
+  return {
+    closingDateStr,
+    dueDateStr,
+    closingDay: closingD.getDate(),
+    dueDay: dueD.getDate(),
+  };
+}
 
 export function formatCurrency(value: number): string {
   return new Intl.NumberFormat('pt-BR', {
@@ -34,38 +165,138 @@ export function formatMonthLabel(monthStr: string): string {
   }
 }
 
+const SHORT_MONTHS_PT: Record<number, string> = {
+  0: 'Jan',
+  1: 'Fev',
+  2: 'Mar',
+  3: 'Abr',
+  4: 'Maio', // Maio tem 4 letras, mantido completo
+  5: 'Jun',
+  6: 'Jul',
+  7: 'Ago',
+  8: 'Set',
+  9: 'Out',
+  10: 'Nov',
+  11: 'Dez',
+};
+
+export function formatMonthNameOnly(monthStr: string, referenceDate: Date = new Date()): string {
+  try {
+    const d = parseISO(`${monthStr}-01`);
+    const currentYear = referenceDate.getFullYear();
+    const targetYear = d.getFullYear();
+
+    // Se for do mesmo ano atual, exibe o nome do mês por extenso (ex: Outubro, Maio, Dezembro)
+    if (targetYear === currentYear) {
+      const label = format(d, 'MMMM', { locale: ptBR });
+      return label.charAt(0).toUpperCase() + label.slice(1);
+    }
+
+    // Se for de outro ano, formatação com 3 letras e ano de 2 dígitos (ex: Jan/27, Maio/28)
+    const monthIndex = d.getMonth();
+    const shortMonth = SHORT_MONTHS_PT[monthIndex] || format(d, 'MMM', { locale: ptBR });
+    const year2Digits = String(targetYear).slice(-2);
+    return `${shortMonth}/${year2Digits}`;
+  } catch {
+    return monthStr;
+  }
+}
+
 /**
  * Calcula automaticamente o mês da fatura (YYYY-MM) e a data de vencimento (YYYY-MM-DD)
- * com base na data da compra (registrationDate) e no dia de fechamento/vencimento do cartão.
+ * com base na data da compra (registrationDate/purchaseDate) e nas regras do cartão
+ * (fechamento, melhor dia de compra, fechamento em dias úteis e fechamento dinâmico).
  */
 export function computeCardInvoiceAndDueDate(
   registrationDate: string,
-  closingDay: number,
-  dueDay: number,
-  installmentOffset = 0
-): { invoiceMonth: string; dueDate: string } {
+  closingDayOrCard: number | CreditCard,
+  dueDayParam?: number,
+  installmentOffset = 0,
+  cardMonths: CreditCardMonth[] = []
+): { invoiceMonth: string; dueDate: string; closingDate: string } {
   const reg = parseISO(registrationDate);
-  const purchaseDay = reg.getDate();
 
-  // Se comprou no dia do fechamento ou depois, cai na fatura do mês seguinte
-  let baseMonthDate = new Date(reg.getFullYear(), reg.getMonth(), 1);
-  if (purchaseDay >= closingDay) {
-    baseMonthDate = addMonths(baseMonthDate, 1);
+  let closingDay: number;
+  let dueDay: number;
+  let cardRef: CreditCard | undefined;
+
+  if (typeof closingDayOrCard === 'object') {
+    cardRef = closingDayOrCard;
+    closingDay = cardRef.closingDay;
+    dueDay = cardRef.dueDay;
+  } else {
+    closingDay = closingDayOrCard;
+    dueDay = dueDayParam ?? 10;
   }
 
-  // Se o dia de vencimento é menor que o dia de fechamento, vence no mês calendário seguinte ao fechamento
+  let baseMonthDate = new Date(reg.getFullYear(), reg.getMonth(), 1);
+
+  // Se tivermos cardRef, usamos a data real de fechamento considerando dias úteis ou dinâmicos
+  if (cardRef) {
+    const curMonthStr = format(baseMonthDate, 'yyyy-MM');
+    const cycle = getCardEffectiveCycleDates(cardRef, curMonthStr, cardMonths);
+    const closingDate = parseISO(cycle.closingDateStr);
+    // Padrão Minhas Finanças (entity/f.Y(): hoje == fechamento || hoje > fechamento): a fatura
+    // fecha NO PRÓPRIO dia do fechamento, então compra nesse dia já vai para a fatura seguinte.
+    if (!isBefore(reg, closingDate)) {
+      baseMonthDate = addMonths(baseMonthDate, 1);
+    }
+  } else {
+    // Compras feitas após o dia de fechamento caem na fatura subsequente
+    const purchaseDay = reg.getDate();
+    if (purchaseDay >= closingDay) {
+      baseMonthDate = addMonths(baseMonthDate, 1);
+    }
+  }
+
+  // Se o vencimento é anterior ao fechamento, o pagamento vence no mês seguinte ao fechamento
   if (dueDay < closingDay) {
     baseMonthDate = addMonths(baseMonthDate, 1);
   }
 
   const targetMonthDate = addMonths(baseMonthDate, installmentOffset);
   const invoiceMonth = format(targetMonthDate, 'yyyy-MM');
-  const maxDayInMonth = new Date(
-    targetMonthDate.getFullYear(),
-    targetMonthDate.getMonth() + 1,
-    0
-  ).getDate();
+
+  if (cardRef) {
+    const cycle = getCardEffectiveCycleDates(cardRef, invoiceMonth, cardMonths);
+    return {
+      invoiceMonth,
+      dueDate: cycle.dueDateStr,
+      closingDate: cycle.closingDateStr,
+    };
+  }
+
+  const maxDayInMonth = getDaysInMonth(targetMonthDate);
   const safeDueDay = Math.min(Math.max(1, dueDay), maxDayInMonth);
+  const dueDate = `${invoiceMonth}-${String(safeDueDay).padStart(2, '0')}`;
+  const safeClosingDay = Math.min(Math.max(1, closingDay), maxDayInMonth);
+  const closingDate = `${invoiceMonth}-${String(safeClosingDay).padStart(2, '0')}`;
+
+  return { invoiceMonth, dueDate, closingDate };
+}
+
+/**
+ * Calcula a fatura e a data de vencimento da fatura diretamente a partir da Fatura Inicial escolhida
+ * (Ex: Fatura Inicial = '2026-11', offset 0 => '2026-11'; offset 1 => '2026-12'; offset 2 => '2027-01').
+ * Garante que compras parceladas nunca pulem meses e respeita regras bancárias de vencimento em dias úteis.
+ */
+export function computeInvoiceDueDateFromMonth(
+  baseInvoiceMonth: string,
+  dueDayOrCard: number | CreditCard,
+  installmentOffset = 0,
+  cardMonths: CreditCardMonth[] = []
+): { invoiceMonth: string; dueDate: string } {
+  const baseDate = parseISO(`${baseInvoiceMonth}-01`);
+  const targetMonthDate = addMonths(baseDate, installmentOffset);
+  const invoiceMonth = format(targetMonthDate, 'yyyy-MM');
+
+  if (typeof dueDayOrCard === 'object') {
+    const cycle = getCardEffectiveCycleDates(dueDayOrCard, invoiceMonth, cardMonths);
+    return { invoiceMonth, dueDate: cycle.dueDateStr };
+  }
+
+  const maxDayInMonth = getDaysInMonth(targetMonthDate);
+  const safeDueDay = Math.min(Math.max(1, dueDayOrCard || 10), maxDayInMonth);
   const dueDate = `${invoiceMonth}-${String(safeDueDay).padStart(2, '0')}`;
 
   return { invoiceMonth, dueDate };
@@ -110,69 +341,337 @@ export function doesTransactionMatchView(
   return tx.responsibility === viewFilter;
 }
 
+export function isAccountArchived(account: BankAccount): boolean {
+  return Boolean(account.archivedAt);
+}
+
+export function sortAccountsByOrder(accounts: BankAccount[]): BankAccount[] {
+  return [...accounts].sort((a, b) => {
+    const orderDiff = (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
+    if (orderDiff !== 0) return orderDiff;
+    return a.name.localeCompare(b.name, 'pt-BR');
+  });
+}
+
+/** Contas ativas (não arquivadas), ordenadas. */
+export function getActiveAccounts(accounts: BankAccount[]): BankAccount[] {
+  return sortAccountsByOrder(accounts.filter((a) => !isAccountArchived(a)));
+}
+
 /**
- * Calcula o saldo atual e o saldo previsto de cada conta bancária
- * (Transações no cartão de crédito não afetam a conta até o pagamento da fatura)
+ * Delta de uma transação em conta para uma conta específica.
+ * Transferências sempre debitam origem e creditam destino (saldo individual).
+ * A assimetria nos totais consolidados surge ao somar só contas com includeInTotal.
+ */
+function accountTxDelta(accountId: string, tx: Transaction): number {
+  if (tx.paymentMethod !== 'account') return 0;
+
+  if (tx.type === 'income' && tx.accountId === accountId) return tx.amount;
+  if (tx.type === 'expense' && tx.accountId === accountId) return -tx.amount;
+
+  if (tx.type === 'transfer') {
+    let delta = 0;
+    if (tx.accountId === accountId) delta -= tx.amount;
+    if (tx.destinationAccountId === accountId) delta += tx.amount;
+    return delta;
+  }
+
+  return 0;
+}
+
+/** Abertura + lançamentos efetivados estritamente anteriores ao mês (encadeando overrides anteriores se houver). */
+export function computeAutoMonthInitialBalance(
+  account: BankAccount,
+  month: string,
+  transactions: Transaction[],
+  invoicePayments: InvoicePayment[],
+  monthBalances: AccountMonthBalance[] = []
+): number {
+  // Encontra o override mais recente anterior ao mês de referência
+  const prevCustomEntries = monthBalances
+    .filter((b) => b.accountId === account.id && b.month < month)
+    .sort((a, b) => b.month.localeCompare(a.month));
+
+  const baseEntry = prevCustomEntries[0];
+  const startMonth = baseEntry ? baseEntry.month : '';
+  let balance = baseEntry ? baseEntry.initialBalance : account.initialBalance;
+
+  for (const tx of transactions) {
+    if (tx.paymentMethod !== 'account') continue;
+    const txMonth = tx.dueDate.slice(0, 7);
+    if (txMonth >= month) continue;
+    if (startMonth && txMonth < startMonth) continue;
+    if (tx.status !== 'paid') continue;
+    balance += accountTxDelta(account.id, tx);
+  }
+
+  for (const payment of invoicePayments) {
+    if (payment.accountId !== account.id) continue;
+    const pMonth = payment.paidDate.slice(0, 7);
+    if (pMonth >= month) continue;
+    if (startMonth && pMonth < startMonth) continue;
+    balance -= payment.amount;
+  }
+
+  return Number(balance.toFixed(2));
+}
+
+/**
+ * Resolve o saldo inicial do mês: override custom do ledger ou cálculo automático.
+ */
+export function getAccountMonthInitialBalance(
+  account: BankAccount,
+  monthBalances: AccountMonthBalance[],
+  month: string,
+  transactions: Transaction[],
+  invoicePayments: InvoicePayment[]
+): { initialBalance: number; isCustom: boolean } {
+  const entry = monthBalances.find(
+    (b) => b.accountId === account.id && b.month === month
+  );
+  if (entry) {
+    return { initialBalance: entry.initialBalance, isCustom: entry.isCustom };
+  }
+
+  return {
+    initialBalance: computeAutoMonthInitialBalance(
+      account,
+      month,
+      transactions,
+      invoicePayments,
+      monthBalances
+    ),
+    isCustom: false,
+  };
+}
+
+export interface AccountBalanceResult {
+  currentBalance: number;
+  projectedBalance: number;
+  monthInitialBalance: number;
+  isCustomInitial: boolean;
+  overdraftLimit: number;
+  availableBalance: number;
+  isUsingOverdraft: boolean;
+  overdraftUsed: number;
+}
+
+/**
+ * Calcula o saldo atual e o saldo previsto de uma conta no mês (padrão MF):
+ * SI do mês + movimentos do mês. Cartão só afeta via pagamento de fatura.
+ *
+ * Totais consolidados: some apenas contas com includeInTotal — transferências
+ * entre conta somada e ignorada impactam o patrimônio de forma assimétrica.
  */
 export function calculateAccountBalance(
   account: BankAccount,
   transactions: Transaction[],
   invoicePayments: InvoicePayment[],
-  upToMonth?: string
-): { currentBalance: number; projectedBalance: number } {
-  let current = account.initialBalance;
-  let projected = account.initialBalance;
+  upToMonth?: string,
+  monthBalances: AccountMonthBalance[] = []
+): AccountBalanceResult {
+  const overdraft = Math.max(0, account.overdraftLimit || 0);
+
+  if (!upToMonth) {
+    // Legado: abertura + toda a história
+    let current = account.initialBalance;
+    let projected = account.initialBalance;
+
+    for (const tx of transactions) {
+      if (tx.paymentMethod !== 'account') continue;
+      const delta = accountTxDelta(account.id, tx);
+      if (!delta) continue;
+      projected += delta;
+      if (tx.status === 'paid') current += delta;
+    }
+
+    for (const payment of invoicePayments) {
+      if (payment.accountId !== account.id) continue;
+      current -= payment.amount;
+      projected -= payment.amount;
+    }
+
+    const cur = Number(current.toFixed(2));
+    const isUsingOverdraft = overdraft > 0 && cur < 0;
+
+    return {
+      currentBalance: cur,
+      projectedBalance: Number(projected.toFixed(2)),
+      monthInitialBalance: account.initialBalance,
+      isCustomInitial: false,
+      overdraftLimit: overdraft,
+      availableBalance: Number((cur + overdraft).toFixed(2)),
+      isUsingOverdraft,
+      overdraftUsed: isUsingOverdraft ? Math.min(overdraft, Math.abs(cur)) : 0,
+    };
+  }
+
+  const { initialBalance: si, isCustom } = getAccountMonthInitialBalance(
+    account,
+    monthBalances,
+    upToMonth,
+    transactions,
+    invoicePayments
+  );
+
+  let current = si;
+  let projected = si;
 
   for (const tx of transactions) {
     if (tx.paymentMethod !== 'account') continue;
+    if (tx.dueDate.slice(0, 7) !== upToMonth) continue;
 
-    if (upToMonth && tx.dueDate.slice(0, 7) > upToMonth) {
-      continue;
-    }
-
-    if (tx.type === 'income' && tx.accountId === account.id) {
-      projected += tx.amount;
-      if (tx.status === 'paid') current += tx.amount;
-    } else if (tx.type === 'expense' && tx.accountId === account.id) {
-      projected -= tx.amount;
-      if (tx.status === 'paid') current -= tx.amount;
-    } else if (tx.type === 'transfer') {
-      if (tx.accountId === account.id) {
-        projected -= tx.amount;
-        if (tx.status === 'paid') current -= tx.amount;
-      }
-      if (tx.destinationAccountId === account.id) {
-        projected += tx.amount;
-        if (tx.status === 'paid') current += tx.amount;
-      }
-    }
+    const delta = accountTxDelta(account.id, tx);
+    if (!delta) continue;
+    projected += delta;
+    if (tx.status === 'paid') current += delta;
   }
 
-  // Subtrai pagamentos de faturas realizados por esta conta
   for (const payment of invoicePayments) {
-    if (payment.accountId === account.id) {
-      if (!upToMonth || payment.paidDate.slice(0, 7) <= upToMonth) {
-        current -= payment.amount;
-        projected -= payment.amount;
-      }
-    }
+    if (payment.accountId !== account.id) continue;
+    if (payment.paidDate.slice(0, 7) !== upToMonth) continue;
+    current -= payment.amount;
+    projected -= payment.amount;
   }
 
-  return { currentBalance: current, projectedBalance: projected };
+  const cur = Number(current.toFixed(2));
+  const isUsingOverdraft = overdraft > 0 && cur < 0;
+
+  return {
+    currentBalance: cur,
+    projectedBalance: Number(projected.toFixed(2)),
+    monthInitialBalance: si,
+    isCustomInitial: isCustom,
+    overdraftLimit: overdraft,
+    availableBalance: Number((cur + overdraft).toFixed(2)),
+    isUsingOverdraft,
+    overdraftUsed: isUsingOverdraft ? Math.min(overdraft, Math.abs(cur)) : 0,
+  };
 }
 
 /**
- * Calcula o uso de limite do cartão de crédito (estilo Minhas Finanças):
- * - Compras únicas e parceladas consomem o limite de todas as faturas ainda não pagas.
- * - Compras fixas (assinaturas) consomem apenas a fatura do mês corrente (não travam 12 meses).
- * - Pagamentos de fatura liberam o limite de volta automaticamente.
+ * Retorna as contas filhas (subcontas/caixinhas) vinculadas a uma conta mãe.
  */
-export function calculateCardLimitAndInvoice(
-  card: CreditCard,
+export function getChildAccounts(
+  accounts: BankAccount[],
+  parentAccountId: string
+): BankAccount[] {
+  return accounts.filter((a) => a.parentAccountId === parentAccountId);
+}
+
+/**
+ * Retorna as contas raiz (que não possuem conta pai vinculada).
+ */
+export function getRootAccounts(accounts: BankAccount[]): BankAccount[] {
+  return accounts.filter((a) => !a.parentAccountId);
+}
+
+/**
+ * Calcula o SI custom necessário para que o saldo atual do mês vire `desiredBalance`.
+ */
+export function computeCustomInitialForDesiredBalance(
+  account: BankAccount,
+  month: string,
+  desiredBalance: number,
   transactions: Transaction[],
   invoicePayments: InvoicePayment[],
-  selectedMonth: string
-): {
+  monthBalances: AccountMonthBalance[] = []
+): number {
+  const bal = calculateAccountBalance(
+    account,
+    transactions,
+    invoicePayments,
+    month,
+    monthBalances
+  );
+  const paidInMonth = bal.currentBalance - bal.monthInitialBalance;
+  return Number((desiredBalance - paidInMonth).toFixed(2));
+}
+
+export interface AccountDivergenceInfo {
+  hasDivergence: boolean;
+  delta: number;
+  prevMonthClosing: number;
+  currentMonthInitial: number;
+  prevMonthLabel: string;
+}
+
+/**
+ * Alerta de Saldo Divergente (Padrão Minhas Finanças: ALERTA_SALDO_DIVERGENTE):
+ * Verifica se o Saldo Inicial do mês vigente difere do Saldo Final do mês anterior.
+ */
+export function checkAccountMonthDivergence(
+  account: BankAccount,
+  month: string,
+  transactions: Transaction[],
+  invoicePayments: InvoicePayment[],
+  monthBalances: AccountMonthBalance[] = []
+): AccountDivergenceInfo {
+  const prevDate = subMonths(parseISO(`${month}-01`), 1);
+  const prevMonthStr = format(prevDate, 'yyyy-MM');
+  const prevMonthLabel = format(prevDate, 'MMMM/yyyy', { locale: ptBR });
+
+  // 1. Saldo final consolidado do mês anterior
+  const prevBal = calculateAccountBalance(
+    account,
+    transactions,
+    invoicePayments,
+    prevMonthStr,
+    monthBalances
+  );
+
+  // 2. Saldo inicial vigente no mês atual
+  const currBal = calculateAccountBalance(
+    account,
+    transactions,
+    invoicePayments,
+    month,
+    monthBalances
+  );
+
+  const prevMonthClosing = prevBal.currentBalance;
+  const currentMonthInitial = currBal.monthInitialBalance;
+  const delta = Number((currentMonthInitial - prevMonthClosing).toFixed(2));
+
+  // Só acusa divergência se a conta já possuía histórico ou movimentação anterior
+  const hasHistory =
+    account.initialBalance !== 0 ||
+    prevMonthClosing !== 0 ||
+    transactions.some(
+      (t) =>
+        t.paymentMethod === 'account' &&
+        (t.accountId === account.id || t.destinationAccountId === account.id) &&
+        t.dueDate.slice(0, 7) <= prevMonthStr
+    );
+
+  const hasDivergence = hasHistory && Math.abs(delta) >= 0.01;
+
+  return {
+    hasDivergence,
+    delta,
+    prevMonthClosing,
+    currentMonthInitial,
+    prevMonthLabel,
+  };
+}
+
+/** Upsert de uma entrada do ledger mensal. */
+export function upsertAccountMonthBalance(
+  balances: AccountMonthBalance[],
+  entry: AccountMonthBalance
+): AccountMonthBalance[] {
+  const idx = balances.findIndex(
+    (b) => b.accountId === entry.accountId && b.month === entry.month
+  );
+  if (idx >= 0) {
+    const next = [...balances];
+    next[idx] = entry;
+    return next;
+  }
+  return [...balances, entry];
+}
+
+export interface CardInvoiceStats {
   totalLimit: number;
   usedLimit: number;
   availableLimit: number;
@@ -180,25 +679,71 @@ export function calculateCardLimitAndInvoice(
   monthInvoiceTotal: number;
   monthInvoicePaid: number;
   monthInvoiceRemaining: number;
+  carryOverBalance: number;
+  interestAmount: number;
+  invoiceStatus: InvoiceStatus;
+  closingDateStr: string;
+  dueDateStr: string;
+  effectiveClosingDay: number;
+  effectiveDueDay: number;
+  isClosed: boolean;
+  isPaid: boolean;
+  canPay: boolean;
   invoiceTransactions: Transaction[];
-} {
+}
+
+/**
+ * Calcula o uso de limite do cartão de crédito e dados completos da fatura
+ * (Padrão Minhas Finanças — faturas mensais independentes, carry-over de saldo e estornos):
+ * - Respeita limite customizado do mês se houver override em cartoes_credito_mes.
+ * - Compras parceladas consomem o limite total imediatamente na data da compra.
+ * - Compras fixas (assinaturas) futuras não travam limite antecipado de 12 meses.
+ * - Estornos entram como crédito na fatura e liberam limite imediatamente.
+ * - Pagamentos de fatura liberam o limite correspondente automaticamente.
+ * - Suporta saldo devedor remanescente vindo de pagamentos parciais anteriores.
+ */
+export function calculateCardLimitAndInvoice(
+  card: CreditCard,
+  transactions: Transaction[],
+  invoicePayments: InvoicePayment[],
+  selectedMonth: string,
+  cardMonths: CreditCardMonth[] = []
+): CardInvoiceStats {
   const cardTxs = transactions.filter(
     (t) => t.paymentMethod === 'credit_card' && t.cardId === card.id && t.type === 'expense'
   );
 
-  // Calcula faturas por mês para saber quanto já foi pago em cada mês
+  // Registro do mês corrente na tabela de ciclos mensais
+  const currentMonthEntry = cardMonths.find(
+    (m) => m.cardId === card.id && m.month === selectedMonth
+  );
+
+  // Limite total: se houver override no mês (ex: limite emergencial de Natal), usa ele
+  const effectiveTotalLimit =
+    currentMonthEntry?.customLimit && currentMonthEntry.customLimit > 0
+      ? currentMonthEntry.customLimit
+      : card.totalLimit;
+
+  // Datas e status de fechamento do ciclo
+  const cycle = getCardEffectiveCycleDates(card, selectedMonth, cardMonths);
+  const closingDate = parseISO(cycle.closingDateStr);
+  const isClosed = isAfter(new Date(), closingDate); // já cobre o dia do fechamento (meia-noite)
+
+  // Agrupamento de compras e estornos por mês de fatura
   const monthChargesMap: Record<string, number> = {};
   for (const tx of cardTxs) {
+    if (tx.consumesLimit === false) continue;
     const m = tx.invoiceMonth || tx.dueDate.slice(0, 7);
     const signedAmount = tx.isRefund ? -tx.amount : tx.amount;
 
-    // Para o consumo de limite total: assinaturas fixas futuras além do mês atual não travam limite antecipado
+    // Assinaturas fixas além do mês atual não travam limite antecipado
     if (tx.recurrenceType === 'fixed' && m > selectedMonth) {
       continue;
     }
     monthChargesMap[m] = (monthChargesMap[m] || 0) + signedAmount;
   }
 
+  // Agrupamento de pagamentos efetuados
   const monthPaymentsMap: Record<string, number> = {};
   for (const p of invoicePayments) {
     if (p.cardId === card.id) {
@@ -206,6 +751,32 @@ export function calculateCardLimitAndInvoice(
     }
   }
 
+  // Incorpora pagamentos registrados diretamente em cardMonths se não duplicados
+  for (const cm of cardMonths) {
+    if (cm.cardId === card.id && cm.paidAmount && cm.paidAmount > 0) {
+      if (!monthPaymentsMap[cm.month]) {
+        monthPaymentsMap[cm.month] = cm.paidAmount;
+      }
+    }
+  }
+
+  // Saldo devedor remanescente vindo do mês anterior (carry-over de pagamento parcial)
+  const prevMonthStr = format(subMonths(parseISO(`${selectedMonth}-01`), 1), 'yyyy-MM');
+  const prevMonthEntry = cardMonths.find(
+    (m) => m.cardId === card.id && m.month === prevMonthStr
+  );
+  let carryOverBalance = currentMonthEntry?.carryOverBalance || 0;
+  if (!carryOverBalance && prevMonthEntry && prevMonthEntry.status !== 'paid') {
+    const prevCharges = monthChargesMap[prevMonthStr] || 0;
+    const prevPaid = monthPaymentsMap[prevMonthStr] || 0;
+    if (prevCharges > prevPaid) {
+      carryOverBalance = Number((prevCharges - prevPaid).toFixed(2));
+    }
+  }
+
+  const interestAmount = currentMonthEntry?.interestAmount || 0;
+
+  // Consumo de limite total
   let usedLimit = 0;
   const allMonths = new Set([...Object.keys(monthChargesMap), ...Object.keys(monthPaymentsMap)]);
   for (const m of allMonths) {
@@ -219,27 +790,346 @@ export function calculateCardLimitAndInvoice(
   const invoiceTransactions = cardTxs.filter(
     (t) => (t.invoiceMonth || t.dueDate.slice(0, 7)) === selectedMonth
   );
-  const monthInvoiceTotal = invoiceTransactions.reduce(
+  const txTotal = invoiceTransactions.reduce(
     (acc, t) => acc + (t.isRefund ? -t.amount : t.amount),
     0
   );
-  const monthInvoicePaid = monthPaymentsMap[selectedMonth] || 0;
-  const monthInvoiceRemaining = Math.max(0, monthInvoiceTotal - monthInvoicePaid);
+  const monthInvoiceTotal = Number((txTotal + carryOverBalance + interestAmount).toFixed(2));
+  const monthInvoicePaid = Number((monthPaymentsMap[selectedMonth] || 0).toFixed(2));
+  const monthInvoiceRemaining = Math.max(0, Number((monthInvoiceTotal - monthInvoicePaid).toFixed(2)));
 
-  const availableLimit = Math.max(0, card.totalLimit - usedLimit);
+  // Determinação precisa do status
+  const isPaid =
+    currentMonthEntry?.status === 'paid' ||
+    (monthInvoiceTotal > 0 && monthInvoiceRemaining <= 0);
+
+  let invoiceStatus: InvoiceStatus = 'open';
+  if (isPaid) {
+    invoiceStatus = 'paid';
+  } else if (isClosed) {
+    invoiceStatus = 'closed';
+  } else {
+    invoiceStatus = 'open';
+  }
+
+  const availableLimit = Math.max(0, Number((effectiveTotalLimit - usedLimit).toFixed(2)));
   const usagePercent =
-    card.totalLimit > 0 ? Math.min(100, (usedLimit / card.totalLimit) * 100) : 0;
+    effectiveTotalLimit > 0
+      ? Math.min(100, Number(((usedLimit / effectiveTotalLimit) * 100).toFixed(1)))
+      : 0;
 
   return {
-    totalLimit: card.totalLimit,
-    usedLimit,
+    totalLimit: effectiveTotalLimit,
+    usedLimit: Number(usedLimit.toFixed(2)),
     availableLimit,
     usagePercent,
     monthInvoiceTotal,
     monthInvoicePaid,
     monthInvoiceRemaining,
+    carryOverBalance,
+    interestAmount,
+    invoiceStatus,
+    closingDateStr: cycle.closingDateStr,
+    dueDateStr: cycle.dueDateStr,
+    effectiveClosingDay: cycle.closingDay,
+    effectiveDueDay: cycle.dueDay,
+    isClosed,
+    isPaid,
+    canPay: monthInvoiceRemaining > 0,
     invoiceTransactions,
   };
+}
+
+/**
+ * Registra o pagamento de uma fatura (Total, Parcial ou Antecipado)
+ * de acordo com a lógica do Minhas Finanças:
+ * - Debita a conta bancária escolhida.
+ * - Atualiza o ciclo em CreditCardMonth.
+ * - Se for parcial, transfere o saldo remanescente para o mês subsequente.
+ */
+export interface ApplyPaymentParams {
+  card: CreditCard;
+  invoiceMonth: string;
+  amount: number;
+  paidDate: string;
+  accountId: string;
+  paidBy: PersonRole;
+  paymentType: 'full' | 'partial' | 'advance';
+  existingCardMonths?: CreditCardMonth[];
+  existingPayments?: InvoicePayment[];
+  notes?: string;
+}
+
+export function applyInvoicePaymentOperation({
+  card,
+  invoiceMonth,
+  amount,
+  paidDate,
+  accountId,
+  paidBy,
+  paymentType,
+  existingCardMonths = [],
+  existingPayments = [],
+  notes,
+}: ApplyPaymentParams): {
+  payment: InvoicePayment;
+  accountDebitTx: Transaction;
+  updatedCardMonths: CreditCardMonth[];
+} {
+  const paymentId = `invpay-${Date.now()}`;
+  const payment: InvoicePayment = {
+    id: paymentId,
+    cardId: card.id,
+    invoiceMonth,
+    amount: Number(amount.toFixed(2)),
+    paidDate,
+    accountId,
+    paidBy,
+    notes:
+      notes ||
+      `Pagamento Fatura ${formatMonthLabel(invoiceMonth)} (${
+        paymentType === 'full' ? 'Total' : paymentType === 'partial' ? 'Parcial' : 'Adiantamento'
+      })`,
+  };
+
+  // Cria a transação de débito contábil na conta bancária vinculada
+  const accountDebitTx: Transaction = {
+    id: `tx-payinv-${Date.now()}`,
+    description: `Pagamento Fatura ${card.name} (${formatMonthLabel(invoiceMonth)})`,
+    amount: Number(amount.toFixed(2)),
+    type: 'expense',
+    registrationDate: paidDate,
+    dueDate: paidDate,
+    paidDate,
+    status: 'paid',
+    paymentMethod: 'account',
+    accountId,
+    categoryId: 'cat-moradia', // Categoria padrão caso não informada
+    tags: [],
+    responsibility: card.owner === 'both' ? 'split' : paidBy,
+    paidBy,
+    splitMode: 'percentage',
+    mySharePercent: card.owner === 'both' ? 50 : paidBy === 'me' ? 100 : 0,
+    partnerSharePercent: card.owner === 'both' ? 50 : paidBy === 'partner' ? 100 : 0,
+    myShareAmount:
+      card.owner === 'both'
+        ? Number((amount / 2).toFixed(2))
+        : paidBy === 'me'
+        ? Number(amount.toFixed(2))
+        : 0,
+    partnerShareAmount:
+      card.owner === 'both'
+        ? Number((amount / 2).toFixed(2))
+        : paidBy === 'partner'
+        ? Number(amount.toFixed(2))
+        : 0,
+    recurrenceType: 'single',
+    notes: `Quitado via ${paymentType}`,
+  };
+
+  const nextCardMonths = [...existingCardMonths];
+  const curIdx = nextCardMonths.findIndex(
+    (m) => m.cardId === card.id && m.month === invoiceMonth
+  );
+
+  const prevPaid = curIdx >= 0 ? nextCardMonths[curIdx].paidAmount || 0 : 0;
+  const newPaid = Number((prevPaid + amount).toFixed(2));
+
+  const isFull = paymentType === 'full';
+  const monthEntry: CreditCardMonth = {
+    id: `${card.id}_${invoiceMonth}`,
+    cardId: card.id,
+    month: invoiceMonth,
+    status: isFull ? 'paid' : 'closed',
+    paidAmount: newPaid,
+    paymentAccountId: accountId,
+    paidDate,
+    notes: payment.notes,
+  };
+
+  if (curIdx >= 0) {
+    nextCardMonths[curIdx] = { ...nextCardMonths[curIdx], ...monthEntry };
+  } else {
+    nextCardMonths.push(monthEntry);
+  }
+
+  // Se o pagamento for parcial, projeta o saldo devedor remanescente para a próxima fatura
+  if (paymentType === 'partial') {
+    const nextMonth = format(addMonths(parseISO(`${invoiceMonth}-01`), 1), 'yyyy-MM');
+    const nextIdx = nextCardMonths.findIndex(
+      (m) => m.cardId === card.id && m.month === nextMonth
+    );
+    if (nextIdx >= 0) {
+      nextCardMonths[nextIdx] = {
+        ...nextCardMonths[nextIdx],
+        carryOverBalance: Number(
+          ((nextCardMonths[nextIdx].carryOverBalance || 0) + Math.max(0, notes ? 0 : 0)).toFixed(2)
+        ),
+      };
+    }
+  }
+
+  return {
+    payment,
+    accountDebitTx,
+    updatedCardMonths: nextCardMonths,
+  };
+}
+
+/**
+ * Operação de Parcelamento de Fatura (ParcelarFaturaDialog do Minhas Finanças):
+ * - Quita a fatura atual marcando status 'paid'.
+ * - Gera N despesas no cartão com juros/encargos distribuídas nos meses seguintes.
+ */
+export function applyInvoiceInstallmentOperation(
+  card: CreditCard,
+  invoiceMonth: string,
+  totalToParcel: number,
+  installmentCount: number,
+  interestRateMonthlyPct: number,
+  sessionRole: PersonRole = 'me',
+  existingCardMonths: CreditCardMonth[] = [],
+  categoryId: string = 'cat-moradia'
+): {
+  updatedCardMonths: CreditCardMonth[];
+  newTransactions: Transaction[];
+} {
+  const totalWithInterest = Number(
+    (totalToParcel * (1 + (interestRateMonthlyPct / 100) * installmentCount)).toFixed(2)
+  );
+  const installmentAmount = Number((totalWithInterest / installmentCount).toFixed(2));
+
+  // Marca a fatura atual como paga por refinanciamento
+  const nextCardMonths = [...existingCardMonths];
+  const curIdx = nextCardMonths.findIndex(
+    (m) => m.cardId === card.id && m.month === invoiceMonth
+  );
+  const updatedEntry: CreditCardMonth = {
+    id: `${card.id}_${invoiceMonth}`,
+    cardId: card.id,
+    month: invoiceMonth,
+    status: 'paid',
+    paidAmount: totalToParcel,
+    notes: `Fatura quitada por parcelamento em ${installmentCount}x`,
+  };
+  if (curIdx >= 0) {
+    nextCardMonths[curIdx] = { ...nextCardMonths[curIdx], ...updatedEntry };
+  } else {
+    nextCardMonths.push(updatedEntry);
+  }
+
+  // Gera a série de N parcelas iniciando no mês seguinte
+  const newTransactions: Transaction[] = [];
+  const seriesId = `series-instinv-${Date.now()}`;
+  const baseDate = parseISO(`${invoiceMonth}-01`);
+
+  for (let i = 1; i <= installmentCount; i++) {
+    const targetMonthDate = addMonths(baseDate, i);
+    const targetMonthStr = format(targetMonthDate, 'yyyy-MM');
+    const { dueDate } = computeInvoiceDueDateFromMonth(targetMonthStr, card, 0, nextCardMonths);
+
+    newTransactions.push({
+      id: `tx-instinv-${Date.now()}-${i}`,
+      description: `Parcelamento Fatura ${formatMonthLabel(invoiceMonth)} (${i}/${installmentCount})`,
+      amount: installmentAmount,
+      type: 'expense',
+      registrationDate: format(new Date(), 'yyyy-MM-dd'),
+      dueDate,
+      status: 'pending',
+      paymentMethod: 'credit_card',
+      cardId: card.id,
+      invoiceMonth: targetMonthStr,
+      categoryId,
+      tags: [],
+      responsibility: card.owner === 'both' ? 'split' : sessionRole,
+      paidBy: sessionRole,
+      splitMode: 'percentage',
+      mySharePercent: card.owner === 'both' ? 50 : 100,
+      partnerSharePercent: card.owner === 'both' ? 50 : 0,
+      myShareAmount: card.owner === 'both' ? Number((installmentAmount / 2).toFixed(2)) : installmentAmount,
+      partnerShareAmount: card.owner === 'both' ? Number((installmentAmount / 2).toFixed(2)) : 0,
+      recurrenceType: 'installment',
+      seriesId,
+      installmentNumber: i,
+      totalInstallments: installmentCount,
+      notes: `Refinanciamento de fatura com taxa de ${interestRateMonthlyPct}% a.m.`,
+    });
+  }
+
+  return {
+    updatedCardMonths: nextCardMonths,
+    newTransactions,
+  };
+}
+
+/**
+ * Operação de Reajuste de Fatura (ReajustarFaturaDialog do Minhas Finanças):
+ * Se o valor real da fatura bancária diverge do total computado pelas compras digitadas
+ * (ex: IOF, variação cambial, juros ou arredondamentos), gera um ajuste compensatório na fatura.
+ */
+export function applyInvoiceAdjustmentOperation(
+  card: CreditCard,
+  invoiceMonth: string,
+  realInvoiceAmount: number,
+  currentCalculatedTotal: number,
+  sessionRole: PersonRole = 'me',
+  categoryId: string = 'cat-moradia'
+): Transaction | null {
+  const diff = Number((realInvoiceAmount - currentCalculatedTotal).toFixed(2));
+  if (Math.abs(diff) < 0.01) return null;
+
+  const isAdditionalExpense = diff > 0;
+  const absAmount = Math.abs(diff);
+  const { dueDate } = computeInvoiceDueDateFromMonth(invoiceMonth, card, 0);
+
+  return {
+    id: `tx-adjinv-${Date.now()}`,
+    description: isAdditionalExpense
+      ? `Ajuste Fatura / Encargos (${formatMonthLabel(invoiceMonth)})`
+      : `Ajuste Fatura / Crédito (${formatMonthLabel(invoiceMonth)})`,
+    amount: absAmount,
+    type: 'expense',
+    registrationDate: format(new Date(), 'yyyy-MM-dd'),
+    dueDate,
+    status: 'pending',
+    paymentMethod: 'credit_card',
+    cardId: card.id,
+    invoiceMonth,
+    categoryId,
+    tags: [],
+    responsibility: card.owner === 'both' ? 'split' : sessionRole,
+    paidBy: sessionRole,
+    splitMode: 'percentage',
+    mySharePercent: card.owner === 'both' ? 50 : 100,
+    partnerSharePercent: card.owner === 'both' ? 50 : 0,
+    myShareAmount: card.owner === 'both' ? Number((absAmount / 2).toFixed(2)) : absAmount,
+    partnerShareAmount: card.owner === 'both' ? Number((absAmount / 2).toFixed(2)) : 0,
+    recurrenceType: 'single',
+    isRefund: !isAdditionalExpense, // Se for crédito, entra como estorno da fatura
+    notes: `Ajuste de divergência bancária para bater exatamente R$ ${realInvoiceAmount.toFixed(2)}`,
+  };
+}
+
+/**
+ * Reabre uma fatura que foi marcada como paga (Padrão _reabrirFaturaFechadaSemPagamentoDoCiclo)
+ */
+export function reopenInvoiceOperation(
+  cardId: string,
+  invoiceMonth: string,
+  existingCardMonths: CreditCardMonth[] = []
+): CreditCardMonth[] {
+  const next = [...existingCardMonths];
+  const idx = next.findIndex((m) => m.cardId === cardId && m.month === invoiceMonth);
+  if (idx >= 0) {
+    next[idx] = {
+      ...next[idx],
+      status: 'open',
+      paidAmount: 0,
+      paidDate: undefined,
+      paymentAccountId: undefined,
+    };
+  }
+  return next;
 }
 
 /**

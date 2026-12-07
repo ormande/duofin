@@ -1,15 +1,19 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { format, addMonths, subMonths, parseISO } from 'date-fns';
 import {
+  AccountCategory,
   BankAccount,
   Budget,
   Category,
   CoupleMember,
   CreditCard,
+  CreditCardMonth,
   FinancialGoal,
   GlobalViewFilter,
   InvoicePayment,
   MovementApproval,
+  PaymentMethod,
+  PersonRole,
   SeriesDeleteScope,
   SeriesEditScope,
   TagItem,
@@ -24,19 +28,38 @@ import {
   supabase,
 } from './lib/supabase';
 import { getInitialSeedData } from './lib/seedData';
-import { formatCurrency, formatMonthLabel } from './lib/financeUtils';
+import {
+  formatCurrency,
+  formatMonthLabel,
+  formatMonthNameOnly,
+  computeCustomInitialForDesiredBalance,
+  upsertAccountMonthBalance,
+} from './lib/financeUtils';
 import { AuthScreen } from './components/AuthScreen';
 import { DashboardView } from './components/DashboardView';
 import { TransactionsView } from './components/TransactionsView';
-import { CreditCardsView } from './components/CreditCardsView';
+import { CreditCardsView, CardDetailActions } from './components/CreditCardsView';
+import { CardBrandLogo } from './components/ui/CardBrandLogo';
 import { AccountsView } from './components/AccountsView';
 import { CategoriesView } from './components/CategoriesView';
 import { BudgetsView } from './components/BudgetsView';
 import { GoalsView } from './components/GoalsView';
 import { CoupleSettingsView } from './components/CoupleSettingsView';
 import { ApprovalsView } from './components/ApprovalsView';
+import { CalendarView } from './components/CalendarView';
 import { TransactionModal } from './components/TransactionModal';
 import { DeleteTransactionModal } from './components/DeleteTransactionModal';
+import { CalculatorModal } from './components/CalculatorModal';
+import { LegendModal } from './components/LegendModal';
+import { InvestmentEvolutionModal } from './components/InvestmentEvolutionModal';
+import { CategoryEvolutionModal } from './components/CategoryEvolutionModal';
+import { ReorderAccountsModal } from './components/ReorderAccountsModal';
+import { GroupAccountsModal } from './components/GroupAccountsModal';
+import { AppCheckbox } from './components/ui/AppCheckbox';
+import { AppSwitch } from './components/ui/AppSwitch';
+import { Topbar, TopbarMenuContext } from './components/Topbar';
+import { ProfileModal } from './components/ProfileModal';
+import { getTopbarConfig, TxSubTab } from './lib/topbarConfig';
 import {
   LayoutDashboard,
   ListOrdered,
@@ -50,22 +73,43 @@ import {
   ChevronLeft,
   ChevronRight,
   LogOut,
-  Calendar,
   Cloud,
   Sun,
   Moon,
   User,
   ShieldCheck,
-  Lock,
-  Sparkles,
   X,
-  MoreHorizontal,
   CheckCircle2,
   AlertCircle,
+  Menu,
+  KeyRound,
+  Copy,
+  Check,
+  TrendingDown,
+  TrendingUp,
+  ArrowLeftRight,
+  Clock,
+  RefreshCw,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  ArrowUpDown,
+  PieChart,
+  Calculator,
+  HelpCircle,
+  Settings,
+  FolderTree,
+  Archive,
+  MoreVertical,
+  CalendarDays,
+  RotateCcw,
+  ArrowLeft,
+  Pencil,
 } from 'lucide-react';
 
 const SESSION_STORAGE_KEY = 'financas_pro_casal_active_session';
 const THEME_STORAGE_KEY = 'financas_pro_casal_theme';
+const SIDEBAR_COLLAPSED_KEY = 'duofin_sidebar_collapsed';
 
 export function App() {
   const [session, setSession] = useState<AppUserSession | null>(() => {
@@ -77,6 +121,24 @@ export function App() {
     }
   });
 
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleSidebarCollapsed = () => {
+    setIsSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(next));
+      } catch {}
+      return next;
+    });
+  };
+
   const [workspace, setWorkspace] = useState<WorkspaceData>(() => getInitialSeedData());
   const [cloudConnected, setCloudConnected] = useState(false);
   const [activeTab, setActiveTab] = useState<string>('dashboard');
@@ -84,9 +146,7 @@ export function App() {
     format(new Date(), 'yyyy-MM')
   );
   const [viewFilter, setViewFilter] = useState<GlobalViewFilter>('all');
-  const [dateFilterMode, setDateFilterMode] = useState<'dueDate' | 'registrationDate'>(
-    'dueDate'
-  );
+  const dateFilterMode: 'dueDate' = 'dueDate';
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     try {
       const saved = localStorage.getItem(THEME_STORAGE_KEY);
@@ -96,8 +156,65 @@ export function App() {
     }
   });
 
-  // Mobile More bottom sheet
-  const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
+  // Topbar e Opções (Arte do Canva / Minhas Finanças)
+  const [accountSearchQuery, setAccountSearchQuery] = useState('');
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+
+  // Transações: sub-aba (Despesas/Receitas/Transferências/Extrato), ordenação e gatilhos vindos da topbar
+  const [txSubTab, setTxSubTab] = useState<TxSubTab>('expense');
+  const [txSortMode, setTxSortMode] = useState<
+    'date-desc' | 'date-asc' | 'amount-desc' | 'alpha'
+  >('date-desc');
+  const [txFiltersTrigger, setTxFiltersTrigger] = useState(0);
+  const [txExportTrigger, setTxExportTrigger] = useState(0);
+  const [accountsTabOverride, setAccountsTabOverride] = useState<'active' | 'archived'>('active');
+  const [triggerOpenNewAccount, setTriggerOpenNewAccount] = useState(0);
+
+  // Triggers para criação rápida na aba de cartões
+  const [triggerOpenNewCard, setTriggerOpenNewCard] = useState(0);
+  const [triggerOpenRefund, setTriggerOpenRefund] = useState(0);
+
+  // Estado para transformação da Topbar no Desktop (DetailsHeader - Minhas Finanças)
+  const [activeCardDetail, setActiveCardDetail] = useState<{
+    card: CreditCard;
+    actions: CardDetailActions;
+  } | null>(null);
+
+  // Garante que o trigger de nova conta e cartões sejam sempre zerados ao sair da aba
+  useEffect(() => {
+    if (activeTab !== 'accounts' && triggerOpenNewAccount !== 0) {
+      setTriggerOpenNewAccount(0);
+    }
+    if (activeTab !== 'cards') {
+      if (triggerOpenNewCard !== 0) setTriggerOpenNewCard(0);
+      if (triggerOpenRefund !== 0) setTriggerOpenRefund(0);
+      setActiveCardDetail(null);
+    }
+  }, [activeTab, triggerOpenNewAccount, triggerOpenNewCard, triggerOpenRefund]);
+
+  // A busca da topbar pertence à seção atual: limpa ao trocar de aba
+  useEffect(() => {
+    setAccountSearchQuery('');
+  }, [activeTab]);
+
+  // Filtros rápidos e configurações de visualização de Contas (Imagem 2)
+  const [filterInvestmentsOnly, setFilterInvestmentsOnly] = useState(false);
+  const [includeOverdraftInTotals, setIncludeOverdraftInTotals] = useState(false);
+  const [accountSortMode, setAccountSortMode] = useState<
+    'custom' | 'alpha' | 'highest_balance' | 'lowest_balance'
+  >('custom');
+
+  // Modais acionados pelo Menu de Opções
+  const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
+  const [isInvestmentEvolutionModalOpen, setIsInvestmentEvolutionModalOpen] = useState(false);
+  const [isCategoryEvolutionModalOpen, setIsCategoryEvolutionModalOpen] = useState(false);
+  const [isCalculatorModalOpen, setIsCalculatorModalOpen] = useState(false);
+  const [isLegendModalOpen, setIsLegendModalOpen] = useState(false);
+  const [isReorderModalOpen, setIsReorderModalOpen] = useState(false);
+
+  // Mobile Left Navigation Drawer & FAB Speed Dial
+  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const [copiedTokenBadge, setCopiedTokenBadge] = useState(false);
 
   // Floating Toast Notification
   const [toast, setToast] = useState<{
@@ -136,6 +253,27 @@ export function App() {
   const [isTxModalOpen, setIsTxModalOpen] = useState(false);
   const [txModalInitialType, setTxModalInitialType] =
     useState<TransactionType>('expense');
+  const [txModalInitialPaymentMethod, setTxModalInitialPaymentMethod] =
+    useState<PaymentMethod | undefined>(undefined);
+  const [txModalInitialAccountId, setTxModalInitialAccountId] = useState<
+    string | undefined
+  >(undefined);
+  const [txModalInitialCardId, setTxModalInitialCardId] = useState<
+    string | undefined
+  >(undefined);
+  const [txModalInitialDate, setTxModalInitialDate] = useState<
+    string | undefined
+  >(undefined);
+
+  // Configurações e Filtros da Aba Calendário (Minhas Finanças)
+  const [calendarGroupByDay, setCalendarGroupByDay] = useState(false);
+  const [calendarDateReference, setCalendarDateReference] = useState<'dueDate' | 'registrationDate'>('dueDate');
+  const [calendarConsiderIgnoredInTotals, setCalendarConsiderIgnoredInTotals] = useState(true);
+  const [calendarGroupCardExpenses, setCalendarGroupCardExpenses] = useState(true);
+
+  const [selectedAccountFilterForTx, setSelectedAccountFilterForTx] = useState<
+    string
+  >('all');
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [duplicatingTx, setDuplicatingTx] = useState<Transaction | null>(null);
 
@@ -160,41 +298,13 @@ export function App() {
 
   const handleLoginSuccess = (
     newSession: AppUserSession,
-    registeredMember?: CoupleMember
+    updatedWorkspace?: WorkspaceData
   ) => {
     setSession(newSession);
+    setViewFilter('all');
     localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(newSession));
-
-    if (registeredMember) {
-      const nextMembers = workspace.members.map((m) =>
-        m.role === registeredMember.role
-          ? { ...m, ...registeredMember, isRegistered: true }
-          : m
-      );
-      persistWorkspace({
-        ...workspace,
-        members: nextMembers,
-      });
-    } else {
-      // Auto-stamp user registration if logging in
-      const roleToStamp = newSession.role;
-      const mem = workspace.members.find((m) => m.role === roleToStamp);
-      if (mem && !mem.isRegistered) {
-        const nextMembers = workspace.members.map((m) =>
-          m.role === roleToStamp
-            ? {
-                ...m,
-                isRegistered: true,
-                name: newSession.name || m.name,
-                email: newSession.email || m.email,
-              }
-            : m
-        );
-        persistWorkspace({
-          ...workspace,
-          members: nextMembers,
-        });
-      }
+    if (updatedWorkspace) {
+      persistWorkspace(updatedWorkspace);
     }
   };
 
@@ -212,7 +322,7 @@ export function App() {
     id: 'member-me',
     name: 'Membro 1',
     role: 'me' as const,
-    avatarColor: '#2563EB',
+    avatarColor: '#1877F2',
     email: '',
     isRegistered: false,
   };
@@ -227,6 +337,30 @@ export function App() {
 
   const isMeRegistered = Boolean(meMember.isRegistered);
   const isPartnerRegistered = Boolean(partnerMember.isRegistered);
+
+  // Se o 2º parceiro estava aguardando aprovação e o anfitrião aprovou na nuvem, libera automaticamente
+  useEffect(() => {
+    if (
+      session &&
+      session.role === 'partner' &&
+      session.joinStatus === 'pending_approval' &&
+      isPartnerRegistered
+    ) {
+      const updatedSession: AppUserSession = {
+        ...session,
+        joinStatus: 'approved',
+      };
+      setSession(updatedSession);
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(updatedSession));
+    }
+  }, [session, isPartnerRegistered]);
+
+  // Garantir que viewFilter nunca fique preso no escopo privado do outro parceiro
+  useEffect(() => {
+    if (session && viewFilter !== 'all' && viewFilter !== session.role) {
+      setViewFilter('all');
+    }
+  }, [session, viewFilter]);
 
   // Helper: Checa se uma transação é do casal / compartilhada
   const isCoupleMovement = (tx: Partial<Transaction>) => {
@@ -246,10 +380,20 @@ export function App() {
   // CRUD HANDLERS: TRANSACTIONS COM SISTEMA DE APROVAÇÕES
   // =========================================================================
 
-  const handleOpenNewTx = (type: TransactionType = 'expense') => {
+  const handleOpenNewTx = (
+    type: TransactionType = 'expense',
+    paymentMethod?: PaymentMethod,
+    accountId?: string,
+    customDate?: string,
+    cardId?: string
+  ) => {
     setEditingTx(null);
     setDuplicatingTx(null);
     setTxModalInitialType(type);
+    setTxModalInitialPaymentMethod(paymentMethod);
+    setTxModalInitialAccountId(accountId);
+    setTxModalInitialCardId(cardId);
+    setTxModalInitialDate(customDate);
     setIsTxModalOpen(true);
   };
 
@@ -294,13 +438,12 @@ export function App() {
       });
 
       setToast({
-        message: `🔔 Movimentação enviada para aprovação de ${otherName} na aba 'Aprovações'!`,
+        message: `Movimentação enviada para aprovação de ${otherName} na aba 'Aprovações'!`,
         type: 'info',
       });
       return;
     }
 
-    // Se for individual ou se o parceiro ainda não se cadastrou, salva diretamente
     persistWorkspace({
       ...workspace,
       transactions: [...newItems, ...workspace.transactions],
@@ -344,7 +487,7 @@ export function App() {
       });
 
       setToast({
-        message: `🔔 Alteração compartilhada enviada para aprovação de ${otherName}!`,
+        message: `Alteração compartilhada enviada para aprovação de ${otherName}!`,
         type: 'info',
       });
       return;
@@ -444,7 +587,7 @@ export function App() {
       });
 
       setToast({
-        message: `🔔 Pedido de exclusão enviado para aprovação de ${otherName}!`,
+        message: `Pedido de exclusão enviado para aprovação de ${otherName}!`,
         type: 'info',
       });
       return;
@@ -499,22 +642,40 @@ export function App() {
   };
 
   // =========================================================================
-  // APPROVAL ACTIONS (Aprovar / Recusar / Cancelar)
+  // APPROVAL ACTIONS (Aprovar / Recusar / Cancelar — Inclui Partner Join!)
   // =========================================================================
 
   const handleApproveMovement = (approval: MovementApproval) => {
     if (!session) return;
     let nextTransactions = [...workspace.transactions];
     let nextAccounts = [...workspace.accounts];
+    let nextMembers = [...workspace.members];
+    let nextRegisteredUsers = [...(workspace.registeredUsers || [])];
 
-    if (approval.targetType === 'transaction') {
+    if (approval.targetType === 'partner_join') {
+      // Aprovar entrada do 2º parceiro na sala!
+      nextMembers = nextMembers.map((m) =>
+        m.role === 'partner'
+          ? {
+              ...m,
+              name: approval.payload?.name || m.name,
+              email: approval.payload?.email || m.email,
+              avatarColor: approval.payload?.avatarColor || m.avatarColor,
+              isRegistered: true,
+            }
+          : m
+      );
+      nextRegisteredUsers = nextRegisteredUsers.map((u) =>
+        u.role === 'partner' ? { ...u, status: 'approved' as const } : u
+      );
+    } else if (approval.targetType === 'transaction') {
       if (approval.action === 'create') {
         const payloadList = Array.isArray(approval.payload)
           ? approval.payload
           : [approval.payload];
         nextTransactions = [...payloadList, ...nextTransactions];
       } else if (approval.action === 'edit') {
-        const { originalTx, updatedFields, scope } = approval.payload;
+        const { originalTx, updatedFields } = approval.payload;
         nextTransactions = nextTransactions.map((item) => {
           if (item.id === originalTx.id) {
             return { ...item, ...updatedFields };
@@ -550,13 +711,18 @@ export function App() {
 
     persistWorkspace({
       ...workspace,
+      members: nextMembers,
+      registeredUsers: nextRegisteredUsers,
       transactions: nextTransactions,
       accounts: nextAccounts,
       approvals: updatedApprovals,
     });
 
     setToast({
-      message: '✅ Movimentação aprovada e lançada no sistema!',
+      message:
+        approval.targetType === 'partner_join'
+          ? 'Acesso do seu par aprovado! Agora vocês compartilham a sala.'
+          : 'Movimentação aprovada e lançada no sistema!',
       type: 'success',
     });
   };
@@ -574,13 +740,19 @@ export function App() {
         : a
     );
 
+    let nextRegisteredUsers = [...(workspace.registeredUsers || [])];
+    if (approval.targetType === 'partner_join') {
+      nextRegisteredUsers = nextRegisteredUsers.filter((u) => u.role !== 'partner');
+    }
+
     persistWorkspace({
       ...workspace,
+      registeredUsers: nextRegisteredUsers,
       approvals: updatedApprovals,
     });
 
     setToast({
-      message: '❌ Solicitação de movimentação recusada.',
+      message: 'Solicitação recusada.',
       type: 'warning',
     });
   };
@@ -627,17 +799,112 @@ export function App() {
       });
 
       setToast({
-        message: `🔔 Alteração na conta conjunta enviada para aprovação de ${otherName}!`,
+        message: `Alteração na conta conjunta enviada para aprovação de ${otherName}!`,
         type: 'info',
       });
       return;
     }
 
-    const next = isEdit
+    let next = isEdit
       ? workspace.accounts.map((a) => (a.id === account.id ? account : a))
       : [...workspace.accounts, account];
+
+    // Se marcou como conta padrão, remove a marcação padrão das outras
+    if (account.isDefault) {
+      next = next.map((a) => (a.id === account.id ? a : { ...a, isDefault: false }));
+    }
+
     persistWorkspace({ ...workspace, accounts: next });
     setToast({ message: 'Conta salva!', type: 'success' });
+  };
+
+  const handleAdjustAccountBalance = (
+    accountId: string,
+    desiredBalance: number,
+    month: string
+  ) => {
+    const acc = workspace.accounts.find((a) => a.id === accountId);
+    if (!acc) return;
+    const customSi = computeCustomInitialForDesiredBalance(
+      acc,
+      month,
+      desiredBalance,
+      workspace.transactions,
+      workspace.invoicePayments,
+      workspace.accountMonthBalances || []
+    );
+    const nextBalances = upsertAccountMonthBalance(
+      workspace.accountMonthBalances || [],
+      { accountId, month, initialBalance: customSi, isCustom: true }
+    );
+    persistWorkspace({
+      ...workspace,
+      accountMonthBalances: nextBalances,
+    });
+    setToast({
+      message: `Saldo de "${acc.name}" calibrado com sucesso para ${month}!`,
+      type: 'success',
+    });
+  };
+
+  const handleResetAccountMonthBalance = (accountId: string, month: string) => {
+    const acc = workspace.accounts.find((a) => a.id === accountId);
+    const nextBalances = (workspace.accountMonthBalances || []).filter(
+      (b) => !(b.accountId === accountId && b.month === month)
+    );
+    persistWorkspace({
+      ...workspace,
+      accountMonthBalances: nextBalances,
+    });
+    setToast({
+      message: `Cálculo automático de saldo restaurado para "${acc?.name || 'conta'}"!`,
+      type: 'info',
+    });
+  };
+
+  const handleArchiveAccount = (accountId: string, archive: boolean) => {
+    const acc = workspace.accounts.find((a) => a.id === accountId);
+    if (!acc) return;
+    const updatedAcc: BankAccount = {
+      ...acc,
+      archivedAt: archive ? new Date().toISOString() : null,
+      isDefault: archive ? false : acc.isDefault,
+    };
+    handleSaveAccount(updatedAcc, true);
+    setToast({
+      message: archive
+        ? `Conta "${acc.name}" arquivada!`
+        : `Conta "${acc.name}" reativada!`,
+      type: 'success',
+    });
+  };
+
+  const handleSetDefaultAccount = (accountId: string) => {
+    const target = workspace.accounts.find((a) => a.id === accountId);
+    if (!target) return;
+    const nextAccounts = workspace.accounts.map((a) => ({
+      ...a,
+      isDefault: a.id === accountId,
+    }));
+    persistWorkspace({
+      ...workspace,
+      accounts: nextAccounts,
+    });
+    setToast({
+      message: `"${target.name}" definida como conta padrão!`,
+      type: 'success',
+    });
+  };
+
+  const handleReorderAccounts = (reordered: BankAccount[]) => {
+    const nextAccounts = reordered.map((a, idx) => ({
+      ...a,
+      sortOrder: (idx + 1) * 1000,
+    }));
+    persistWorkspace({
+      ...workspace,
+      accounts: nextAccounts,
+    });
   };
 
   const handleDeleteAccount = (accountId: string) => {
@@ -669,7 +936,7 @@ export function App() {
       });
 
       setToast({
-        message: `🔔 Pedido de exclusão de conta conjunta enviado para aprovação de ${otherName}!`,
+        message: `Pedido de exclusão de conta conjunta enviado para aprovação de ${otherName}!`,
         type: 'info',
       });
       return;
@@ -678,7 +945,12 @@ export function App() {
     persistWorkspace({
       ...workspace,
       accounts: workspace.accounts.filter((a) => a.id !== accountId),
-      transactions: workspace.transactions.filter((t) => t.accountId !== accountId),
+      accountMonthBalances: (workspace.accountMonthBalances || []).filter(
+        (b) => b.accountId !== accountId
+      ),
+      transactions: workspace.transactions.filter(
+        (t) => t.accountId !== accountId && t.destinationAccountId !== accountId
+      ),
     });
     setToast({ message: 'Conta excluída!', type: 'success' });
   };
@@ -715,6 +987,10 @@ export function App() {
       invoicePayments: workspace.invoicePayments.filter((p) => p.id !== paymentId),
     });
     setToast({ message: 'Pagamento de fatura removido!', type: 'success' });
+  };
+
+  const handleUpdateCreditCardMonths = (months: CreditCardMonth[]) => {
+    persistWorkspace({ ...workspace, creditCardMonths: months });
   };
 
   const handleSaveCategory = (cat: Category, isEdit: boolean) => {
@@ -771,6 +1047,48 @@ export function App() {
     setToast({ message: 'Tag removida!', type: 'success' });
   };
 
+  const handleSaveAccountCategory = (
+    accountCat: AccountCategory,
+    isEdit: boolean
+  ) => {
+    const list = workspace.accountCategories || [];
+    const next = isEdit
+      ? list.map((c) => (c.id === accountCat.id ? accountCat : c))
+      : [...list, accountCat];
+    persistWorkspace({
+      ...workspace,
+      accountCategories: next,
+    });
+    setToast({ message: 'Categoria de conta salva!', type: 'success' });
+  };
+
+  const handleDeleteAccountCategory = (
+    catId: string,
+    reassignToId?: string
+  ) => {
+    const fallbackId =
+      reassignToId ||
+      workspace.accountCategories?.find((c) => c.id !== catId)?.id ||
+      'cat-acc-checking';
+
+    const nextCategories = (workspace.accountCategories || []).filter(
+      (c) => c.id !== catId
+    );
+    const nextAccounts = workspace.accounts.map((acc) => {
+      if (acc.accountCategoryId === catId) {
+        return { ...acc, accountCategoryId: fallbackId };
+      }
+      return acc;
+    });
+
+    persistWorkspace({
+      ...workspace,
+      accountCategories: nextCategories,
+      accounts: nextAccounts,
+    });
+    setToast({ message: 'Categoria de conta excluída!', type: 'success' });
+  };
+
   const handleSaveBudget = (budget: Budget, isEdit: boolean) => {
     const next = isEdit
       ? workspace.budgets.map((b) => (b.id === budget.id ? budget : b))
@@ -792,7 +1110,7 @@ export function App() {
       ? workspace.goals.map((g) => (g.id === goal.id ? goal : g))
       : [...workspace.goals, goal];
     persistWorkspace({ ...workspace, goals: next });
-    setToast({ message: 'Meta salva!', type: 'success' });
+    setToast({ message: 'Objetivo salvo!', type: 'success' });
   };
 
   const handleDeleteGoal = (goalId: string) => {
@@ -800,12 +1118,17 @@ export function App() {
       ...workspace,
       goals: workspace.goals.filter((g) => g.id !== goalId),
     });
-    setToast({ message: 'Meta removida!', type: 'success' });
+    setToast({ message: 'Objetivo removido!', type: 'success' });
   };
 
   const handleSaveMembers = (members: CoupleMember[]) => {
     persistWorkspace({ ...workspace, members });
     setToast({ message: 'Perfis do casal atualizados!', type: 'success' });
+  };
+
+  const handleUpdateRoomToken = (newToken: string) => {
+    persistWorkspace({ ...workspace, roomToken: newToken });
+    setToast({ message: `Novo Token da Sala gerado: ${newToken}`, type: 'info' });
   };
 
   const handleResetToClean = () => {
@@ -816,97 +1139,321 @@ export function App() {
     ) {
       const cleanSeed = getInitialSeedData();
       cleanSeed.members = workspace.members;
+      cleanSeed.roomToken = workspace.roomToken;
+      cleanSeed.registeredUsers = workspace.registeredUsers;
       persistWorkspace(cleanSeed);
       setToast({
-        message: '🧹 Banco de dados zerado com sucesso! Comece do zero.',
+        message: 'Banco de dados zerado com sucesso! Comece do zero.',
         type: 'success',
       });
     }
   };
 
+  // Tela de Login / Cadastro
   if (!session) {
-    return <AuthScreen members={workspace.members} onSuccess={handleLoginSuccess} />;
+    return (
+      <AuthScreen
+        members={workspace.members}
+        roomToken={workspace.roomToken}
+        onSuccess={handleLoginSuccess}
+      />
+    );
   }
 
-  // Quantidade de aprovações pendentes para o usuário logado
+  // Tela de Espera para o 2º Parceiro enquanto o Anfitrião não aprova o Token
+  if (
+    session.role === 'partner' &&
+    session.joinStatus === 'pending_approval' &&
+    !isPartnerRegistered
+  ) {
+    return (
+      <div className="min-h-screen mf-canvas flex items-center justify-center p-4">
+        <div className="mf-card max-w-md w-full p-7 text-center space-y-5">
+          <div className="w-16 h-16 rounded-full bg-[#1877F2]/15 text-[#1877F2] flex items-center justify-center mx-auto">
+            <Clock size={30} />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-lg font-extrabold text-white">
+              Aguardando Aprovação do Anfitrião
+            </h2>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Seu cadastro com o Token da Sala foi enviado! Peça para{' '}
+              <strong className="text-white">{meMember.name}</strong> abrir a aba{' '}
+              <strong className="text-[#1877F2]">Aprovações</strong> ou{' '}
+              <strong className="text-[#1877F2]">Casal & Token</strong> e aprovar sua entrada.
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={syncFromCloud}
+              className="w-full py-3 rounded-xl btn-vivid-blue text-xs font-extrabold text-white flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <RefreshCw size={15} />
+              Já foi aprovado? Verificar agora
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full py-2.5 rounded-xl mf-card-interactive text-xs font-bold text-slate-300 hover:text-white flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <LogOut size={14} />
+              Sair da conta
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const currentMember = session.role === 'partner' ? partnerMember : meMember;
+
+  // Quantidade de aprovações pendentes
   const pendingApprovalsCount = (workspace.approvals || []).filter(
     (a) => a.status === 'pending'
   ).length;
 
-  // Se o usuário logado estiver tentando ver o espaço individual do parceiro que ainda não se cadastrou
-  const isViewingLockedPartner =
-    (session.role === 'me' && viewFilter === 'partner' && !isPartnerRegistered) ||
-    (session.role === 'partner' && viewFilter === 'me' && !isMeRegistered);
-
-  const navItems = [
-    { id: 'dashboard', label: 'Painel Inicial', icon: LayoutDashboard },
-    { id: 'transactions', label: 'Extrato & Lançamentos', icon: ListOrdered },
-    { id: 'cards', label: 'Cartões & Faturas', icon: CardIcon },
-    { id: 'accounts', label: 'Contas & Carteira', icon: Landmark },
+  const mainNavItems = [
+    { id: 'dashboard', label: 'Resumo', icon: LayoutDashboard },
+    { id: 'accounts', label: 'Contas', icon: Landmark },
+    { id: 'transactions', label: 'Transações', icon: ListOrdered },
+    { id: 'cards', label: 'Cartões de crédito', icon: CardIcon },
     {
       id: 'approvals',
       label: 'Aprovações',
       icon: ShieldCheck,
       badge: pendingApprovalsCount > 0 ? pendingApprovalsCount : undefined,
     },
-    { id: 'budgets', label: 'Orçamentos Mensais', icon: Flame },
-    { id: 'goals', label: 'Metas & Objetivos', icon: Target },
-    { id: 'categories', label: 'Categorias & Tags', icon: Tags },
-    { id: 'settings', label: 'Perfis do Casal', icon: Users },
   ];
 
-  const moreMenuItems = [
-    {
-      id: 'accounts',
-      label: 'Contas & Carteira',
-      description: 'Gerenciar saldos e instituições financeiras',
-      icon: Landmark,
-    },
-    {
-      id: 'approvals',
-      label: 'Aprovações do Casal',
-      description: 'Autorizar despesas e contas conjuntas',
-      icon: ShieldCheck,
-      badge: pendingApprovalsCount > 0 ? pendingApprovalsCount : undefined,
-    },
-    {
-      id: 'budgets',
-      label: 'Orçamentos Mensais',
-      description: 'Tetos e limites mensais de gastos',
-      icon: Flame,
-    },
-    {
-      id: 'goals',
-      label: 'Metas & Objetivos',
-      description: 'Sonhos e metas financeiras do casal',
-      icon: Target,
-    },
-    {
-      id: 'categories',
-      label: 'Categorias & Tags',
-      description: 'Personalizar classificação de despesas',
-      icon: Tags,
-    },
-    {
-      id: 'settings',
-      label: 'Perfis do Casal',
-      description: 'Configurações de membros e nuvem Supabase',
-      icon: Users,
-    },
+  const planNavItems = [
+    { id: 'budgets', label: 'Orçamentos', icon: Flame },
+    { id: 'goals', label: 'Objetivos', icon: Target },
   ];
+
+  const analysisNavItems = [
+    { id: 'categories', label: 'Categorias & Tags', icon: Tags },
+    { id: 'calendar', label: 'Calendário', icon: CalendarDays },
+  ];
+
+  const systemNavItems = [
+    { id: 'settings', label: 'Casal & Token', icon: Users },
+  ];
+
+  const handleCopySidebarToken = () => {
+    if (!workspace.roomToken) return;
+    navigator.clipboard?.writeText(workspace.roomToken);
+    setCopiedTokenBadge(true);
+    setTimeout(() => setCopiedTokenBadge(false), 2000);
+  };
+
+  // =========================================================================
+  // TOPBAR: configuração por seção + execução das ações dos menus
+  // =========================================================================
+  const topbarTab = activeTab === 'cards' && activeCardDetail ? 'card-detail' : activeTab;
+  const topbarConfig = getTopbarConfig({
+    tab: topbarTab,
+    txSubTab,
+    cardColor: activeCardDetail?.card.color,
+  });
+  const topbarKey = `${topbarTab}:${topbarTab === 'transactions' ? txSubTab : ''}`;
+
+  const runTopbarAction = (id: string) => {
+    switch (id) {
+      // --- Novos lançamentos (todos usam o mesmo modal, só muda a operação) ---
+      case 'new-expense':
+        handleOpenNewTx('expense', 'account');
+        break;
+      case 'new-card-expense':
+        if (activeCardDetail) activeCardDetail.actions.onAddExpense();
+        else handleOpenNewTx('expense', 'credit_card');
+        break;
+      case 'new-income':
+        handleOpenNewTx('income', 'account');
+        break;
+      case 'new-transfer':
+        handleOpenNewTx('transfer');
+        break;
+      case 'new-account':
+        setTriggerOpenNewAccount((prev) => prev + 1);
+        break;
+      case 'new-card':
+        setTriggerOpenNewCard((prev) => prev + 1);
+        break;
+      case 'new-refund':
+        if (activeCardDetail) activeCardDetail.actions.onAddRefund();
+        else setTriggerOpenRefund((prev) => prev + 1);
+        break;
+
+      // --- Utilitários comuns ---
+      case 'calculator':
+        setIsCalculatorModalOpen(true);
+        break;
+      case 'legend':
+        setIsLegendModalOpen(true);
+        break;
+      case 'settings':
+        setActiveTab('categories');
+        break;
+      case 'sync-status':
+        setToast(
+          cloudConnected
+            ? { message: 'Sincronizado com a nuvem.', type: 'success' }
+            : {
+                message: 'Sem conexão com a nuvem: os dados estão salvos só neste dispositivo.',
+                type: 'warning',
+              }
+        );
+        break;
+
+      // --- Contas ---
+      case 'group-accounts':
+        setIsGroupModalOpen(true);
+        break;
+      case 'filter-investments':
+        setFilterInvestmentsOnly((prev) => !prev);
+        break;
+      case 'archived-accounts':
+        setActiveTab('accounts');
+        setAccountsTabOverride('archived');
+        break;
+      case 'sort-custom':
+        setAccountSortMode('custom');
+        break;
+      case 'sort-alpha':
+        setAccountSortMode('alpha');
+        break;
+      case 'sort-highest':
+        setAccountSortMode('highest_balance');
+        break;
+      case 'sort-config':
+        setIsReorderModalOpen(true);
+        break;
+      case 'investment-evolution':
+        setIsInvestmentEvolutionModalOpen(true);
+        break;
+      case 'category-evolution':
+        setIsCategoryEvolutionModalOpen(true);
+        break;
+      case 'overdraft':
+        setIncludeOverdraftInTotals((prev) => !prev);
+        break;
+
+      // --- Transações ---
+      case 'tx-filter':
+        setTxFiltersTrigger((prev) => prev + 1);
+        break;
+      case 'export-csv':
+        setTxExportTrigger((prev) => prev + 1);
+        break;
+      case 'tx-sort-date-desc':
+        setTxSortMode('date-desc');
+        break;
+      case 'tx-sort-date-asc':
+        setTxSortMode('date-asc');
+        break;
+      case 'tx-sort-amount-desc':
+        setTxSortMode('amount-desc');
+        break;
+      case 'tx-sort-alpha':
+        setTxSortMode('alpha');
+        break;
+
+      // --- Detalhe do cartão (reaproveita os modais da lista, dedicados ao cartão aberto) ---
+      case 'adjust-invoice':
+        activeCardDetail?.actions.onAdjustInvoice();
+        break;
+      case 'installment-invoice':
+        activeCardDetail?.actions.onInstallmentInvoice();
+        break;
+      case 'invoice-history':
+        activeCardDetail?.actions.onViewInvoices();
+        break;
+
+      // --- Calendário ---
+      case 'calendar-reference':
+        setCalendarDateReference((prev) => (prev === 'dueDate' ? 'registrationDate' : 'dueDate'));
+        break;
+      case 'calendar-ignored':
+        setCalendarConsiderIgnoredInTotals((prev) => !prev);
+        break;
+      case 'calendar-group-cards':
+        setCalendarGroupCardExpenses((prev) => !prev);
+        break;
+      default:
+        break;
+    }
+  };
+
+  const isTopbarChecked = (id: string): boolean => {
+    switch (id) {
+      case 'filter-investments':
+        return filterInvestmentsOnly;
+      case 'overdraft':
+        return includeOverdraftInTotals;
+      case 'sort-custom':
+        return accountSortMode === 'custom';
+      case 'sort-alpha':
+        return accountSortMode === 'alpha';
+      case 'sort-highest':
+        return accountSortMode === 'highest_balance';
+      case 'tx-sort-date-desc':
+        return txSortMode === 'date-desc';
+      case 'tx-sort-date-asc':
+        return txSortMode === 'date-asc';
+      case 'tx-sort-amount-desc':
+        return txSortMode === 'amount-desc';
+      case 'tx-sort-alpha':
+        return txSortMode === 'alpha';
+      case 'calendar-ignored':
+        return calendarConsiderIgnoredInTotals;
+      case 'calendar-group-cards':
+        return calendarGroupCardExpenses;
+      default:
+        return false;
+    }
+  };
+
+  const topbarMenu: TopbarMenuContext = {
+    run: runTopbarAction,
+    checked: isTopbarChecked,
+    detail: (id) =>
+      id === 'calendar-reference'
+        ? calendarDateReference === 'dueDate'
+          ? 'Vencimento'
+          : 'Lançamento'
+        : undefined,
+  };
+
+  const handleTopbarToggle = (id: string, value: boolean) => {
+    if (id === 'calendar-group-day') setCalendarGroupByDay(value);
+  };
+
+  const handleSwitchRole = () => {
+    const nextRole: PersonRole = session.role === 'me' ? 'partner' : 'me';
+    const nextSession: AppUserSession = { ...session, role: nextRole };
+    setSession(nextSession);
+    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSession));
+    setIsProfileModalOpen(false);
+    setToast({
+      message: `Perfil alternado para ${nextRole === 'me' ? meMember.name : partnerMember.name}!`,
+      type: 'info',
+    });
+  };
 
   return (
-    <div className="min-h-screen liquid-bg-canvas flex flex-col lg:flex-row relative">
+    <div className="h-screen overflow-hidden mf-canvas flex flex-col relative">
       {/* Toast Notification Flutuante */}
       {toast && (
-        <div className="fixed top-4 right-4 z-50 animate-in fade-in slide-in-from-top-4 duration-300">
+        <div className="fixed top-4 right-4 z-50 animate-modal-panel">
           <div
-            className={`px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs font-bold border backdrop-blur-md ${
+            className={`px-4 py-3 rounded-full shadow-xl flex items-center gap-2.5 text-xs font-bold border ${
               toast.type === 'success'
-                ? 'bg-[#10B981]/90 text-white border-[#10B981]'
+                ? 'bg-[#109868] text-white border-[#109868]'
                 : toast.type === 'warning'
-                ? 'bg-[#F43F5E]/90 text-white border-[#F43F5E]'
-                : 'bg-[#2563EB]/90 text-white border-[#3B82F6]'
+                ? 'bg-[#D94332] text-white border-[#D94332]'
+                : 'bg-[#1877F2] text-white border-[#1877F2]'
             }`}
           >
             {toast.type === 'success' ? (
@@ -926,513 +1473,677 @@ export function App() {
         </div>
       )}
 
-      {/* Sidebar Desktop */}
-      <aside className="hidden lg:flex flex-col w-72 shrink-0 p-4 sticky top-0 h-screen">
-        <div className="liquid-glass rounded-3xl p-5 flex flex-col justify-between h-full">
-          <div className="space-y-6">
-            {/* Logo DuoFin */}
-            <div className="flex items-center gap-3 px-2">
-              <img
-                src="/icon.svg"
-                alt="DuoFin Logo"
-                className="w-10 h-10 rounded-2xl shadow-md shrink-0"
-              />
-              <div>
-                <h1 className="text-lg font-extrabold text-white tracking-tight">
-                  Duo<span className="text-[#2563EB]">Fin</span>
-                </h1>
-                <span className="text-[11px] text-slate-300 font-medium flex items-center gap-1">
-                  <Cloud size={11} className="text-[#10B981]" />
-                  {meMember.name} & {partnerMember.name}
-                </span>
-              </div>
-            </div>
+      {/* =========================================================
+          TOPBAR ÚNICA E DINÂMICA (muda conforme a seção — ver lib/topbarConfig.ts)
+         ========================================================= */}
+      <header className="shrink-0 relative top-0 z-40 mf-topbar px-3 sm:px-6 py-2.5 border-b border-slate-200/80 dark:border-white/10 backdrop-blur-md w-full">
+        <Topbar
+          config={topbarConfig}
+          configKey={topbarKey}
+          selectedMonth={selectedMonth}
+          onChangeMonth={setSelectedMonth}
+          searchQuery={accountSearchQuery}
+          onSearchChange={setAccountSearchQuery}
+          menu={topbarMenu}
+          toggleChecked={topbarConfig.toggle?.id === 'calendar-group-day' ? calendarGroupByDay : false}
+          onToggleChange={handleTopbarToggle}
+          onOpenSidebar={() => {
+            if (window.innerWidth < 1024) {
+              setIsMobileDrawerOpen(true);
+            } else {
+              toggleSidebarCollapsed();
+            }
+          }}
+          onOpenProfile={() => setIsProfileModalOpen(true)}
+          onEdit={
+            activeCardDetail?.actions.canEdit ? activeCardDetail.actions.onEditCard : undefined
+          }
+          onBack={activeCardDetail?.actions.onBack}
+          isSidebarCollapsed={isSidebarCollapsed}
+          member={currentMember}
+          brandSubtitle={`${meMember.name} & ${partnerMember.name}`}
+        />
+      </header>
 
-            {/* Botão Lançamento Rápido */}
-            <button
-              type="button"
-              onClick={() => handleOpenNewTx('expense')}
-              className="w-full py-3 px-4 rounded-2xl btn-vivid-blue on-vivid text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer shadow-md"
-            >
-              <Plus size={17} />
-              Novo Lançamento
-            </button>
-
-            {/* Navegação */}
-            <nav className="space-y-1">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                return (
+      {/* =========================================================
+          CORPO PRINCIPAL: SIDEBAR + CONTEÚDO
+         ========================================================= */}
+      <div className="flex-1 flex w-full min-h-0">
+        {/* SIDEBAR DESKTOP (totalmente oculta no detalhe do cartão; volta com o botão Voltar) */}
+        {!activeCardDetail && (
+        <aside
+          className={`hidden lg:flex flex-col shrink-0 h-full mf-sidebar transition-all duration-300 z-30 ${
+            isSidebarCollapsed ? 'w-20' : 'w-52'
+          }`}
+        >
+        <div
+          className={`flex flex-col justify-between h-full overflow-y-auto ${
+            isSidebarCollapsed ? 'p-2.5 items-center' : 'p-3'
+          }`}
+        >
+          <div className="space-y-4 w-full">
+            {/* Badge Rápido do Token da Sala */}
+            {workspace.roomToken &&
+              (isSidebarCollapsed ? (
+                <div className="relative group flex justify-center w-full">
                   <button
-                    key={item.id}
                     type="button"
-                    onClick={() => setActiveTab(item.id)}
-                    className={`w-full px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-between transition-all cursor-pointer ${
-                      active
-                        ? 'bg-[#2563EB] on-vivid shadow-sm'
-                        : 'text-slate-300 hover:bg-white/5 hover:text-white border border-transparent'
-                    }`}
+                    onClick={handleCopySidebarToken}
+                    className="w-10 h-10 rounded-full bg-slate-100 dark:bg-black/20 hover:bg-slate-200 dark:hover:bg-white/10 border border-slate-200 dark:border-white/10 text-[#1877F2] flex items-center justify-center cursor-pointer transition shrink-0"
+                    title="Copiar Token da Sala"
                   >
-                    <div className="flex items-center gap-3">
-                      <Icon
-                        size={17}
-                        className={active ? 'on-vivid' : 'text-slate-400'}
-                      />
-                      {item.label}
-                    </div>
-                    {item.badge && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#F43F5E] text-white">
-                        {item.badge}
-                      </span>
+                    {copiedTokenBadge ? (
+                      <Check size={14} className="text-[#109868]" />
+                    ) : (
+                      <KeyRound size={14} />
                     )}
                   </button>
-                );
-              })}
-            </nav>
-          </div>
-
-          {/* Rodapé Usuário Logado */}
-          <div className="pt-4 border-t border-white/10 flex items-center justify-between">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div
-                className="w-9 h-9 rounded-xl on-vivid flex items-center justify-center font-extrabold text-xs shrink-0"
-                style={{
-                  backgroundColor:
-                    session.role === 'partner'
-                      ? partnerMember.avatarColor
-                      : meMember.avatarColor,
-                }}
-              >
-                {session.name.charAt(0).toUpperCase()}
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-white truncate">{session.name}</div>
-                <div className="text-[10px] text-slate-400 truncate">{session.email}</div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              title="Sair da conta"
-              className="p-2 rounded-xl bg-white/5 hover:bg-[#F43F5E]/20 text-slate-300 hover:text-[#F43F5E] cursor-pointer"
-            >
-              <LogOut size={16} />
-            </button>
-          </div>
-        </div>
-      </aside>
-
-      {/* Conteúdo Principal */}
-      <div className="flex-1 flex flex-col min-w-0 pb-24 lg:pb-8">
-        {/* Topbar: RELATIVA no mobile para não ocupar espaço na tela, e STICKY apenas no Desktop */}
-        <header className="relative lg:sticky lg:top-0 z-30 p-3 sm:p-4">
-          <div className="liquid-glass-elevated rounded-3xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-            {/* Mobile Brand + Seletor de Mês */}
-            <div className="flex items-center gap-3">
-              <img
-                src="/icon.svg"
-                alt="DuoFin Logo"
-                className="lg:hidden w-9 h-9 rounded-xl shadow-sm shrink-0"
-              />
-
-              <div className="flex items-center gap-1.5 liquid-glass-interactive rounded-2xl p-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSelectedMonth(
-                      format(subMonths(parseISO(`${selectedMonth}-01`), 1), 'yyyy-MM')
-                    )
-                  }
-                  className="w-8 h-8 rounded-xl hover:bg-white/10 flex items-center justify-center text-slate-300 cursor-pointer"
-                >
-                  <ChevronLeft size={16} />
-                </button>
-                <span className="px-3 text-xs sm:text-sm font-extrabold text-white min-w-34 text-center">
-                  {formatMonthLabel(selectedMonth)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSelectedMonth(
-                      format(addMonths(parseISO(`${selectedMonth}-01`), 1), 'yyyy-MM')
-                    )
-                  }
-                  className="w-8 h-8 rounded-xl hover:bg-white/10 flex items-center justify-center text-slate-300 cursor-pointer"
-                >
-                  <ChevronRight size={16} />
-                </button>
-              </div>
-            </div>
-
-            {/* Filtro Global de Visão: Casal Consolidado / Minha Parte / Parte do Par */}
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center liquid-glass-interactive rounded-2xl p-1 gap-1">
-                <button
-                  type="button"
-                  onClick={() => setViewFilter('all')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                    viewFilter === 'all'
-                      ? 'bg-[#2563EB] on-vivid shadow-sm'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  <Users size={13} />
-                  Casal (Tudo)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewFilter('me')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                    viewFilter === 'me'
-                      ? 'bg-[#2563EB] on-vivid shadow-sm'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  <User size={13} />
-                  {meMember.name}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewFilter('partner')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                    viewFilter === 'partner'
-                      ? 'bg-[#EC4899] on-vivid shadow-sm'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  <User size={13} />
-                  {partnerMember.name}
-                  {!isPartnerRegistered && session.role === 'me' && (
-                    <Lock size={11} className="text-amber-400" />
-                  )}
-                </button>
-              </div>
-
-              {/* Chave: Filtrar por Data de Vencimento vs Data de Registro */}
-              <button
-                type="button"
-                onClick={() =>
-                  setDateFilterMode((prev) =>
-                    prev === 'dueDate' ? 'registrationDate' : 'dueDate'
-                  )
-                }
-                title="Alternar visão mensal entre Data de Vencimento e Data de Registro"
-                className="px-3 py-2 rounded-2xl liquid-glass-interactive text-xs font-bold text-[#2563EB] dark:text-[#60A5FA] flex items-center gap-1.5 cursor-pointer"
-              >
-                <Calendar size={14} />
-                <span className="hidden sm:inline">Visão por:</span>
-                <span className="text-white">
-                  {dateFilterMode === 'dueDate' ? 'Vencimento' : 'Data Registro'}
-                </span>
-              </button>
-
-              {/* Toggle Modo Light / Dark no Topo */}
-              <button
-                type="button"
-                onClick={toggleTheme}
-                title={
-                  theme === 'dark'
-                    ? 'Ativar Modo Claro (Light)'
-                    : 'Ativar Modo Escuro (Dark)'
-                }
-                className="px-3 py-2 rounded-2xl liquid-glass-interactive text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                {theme === 'dark' ? (
-                  <>
-                    <Sun size={14} className="text-[#F59E0B]" />
-                    <span className="hidden md:inline text-slate-200">Light</span>
-                  </>
-                ) : (
-                  <>
-                    <Moon size={14} className="text-[#2563EB]" />
-                    <span className="hidden md:inline text-slate-200">Dark</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </header>
-
-        {/* Área Dinâmica da Aba Selecionada */}
-        <main className="px-3 sm:px-6 pt-2 flex-1">
-          {isViewingLockedPartner ? (
-            <div className="liquid-glass rounded-3xl p-8 sm:p-12 text-center max-w-lg mx-auto my-8 space-y-4 border border-white/15">
-              <div className="w-16 h-16 rounded-3xl bg-[#EC4899]/20 border border-[#EC4899]/40 flex items-center justify-center mx-auto text-[#EC4899] shadow-lg">
-                <Lock size={32} />
-              </div>
-              <h3 className="text-xl font-extrabold text-white">
-                Espaço Individual Bloqueado
-              </h3>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                O espaço individual de{' '}
-                <strong>
-                  {session.role === 'me' ? partnerMember.name : meMember.name}
-                </strong>{' '}
-                está aguardando o cadastro dela(e) no sistema.
-              </p>
-              <div className="p-4 rounded-2xl bg-black/30 border border-white/10 text-xs text-slate-400 text-left space-y-1.5">
-                <div className="font-bold text-white flex items-center gap-1.5">
-                  <Sparkles size={14} className="text-[#10B981]" /> Como funciona?
+                  <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-full bg-slate-900 border border-white/15 text-xs text-white shadow-xl whitespace-nowrap z-50 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5">
+                    <span className="text-slate-400">Token:</span>
+                    <span className="font-mono font-bold text-[#60A5FA]">
+                      {workspace.roomToken}
+                    </span>
+                    <span className="text-[10px] text-slate-500">(Copiar)</span>
+                  </div>
                 </div>
-                <div>
-                  Cada um possui seu próprio login e senha. Enquanto seu par não criar a
-                  conta dele(a), esta área individual permanece bloqueada para manter a
-                  privacidade e a autonomia de ambos.
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setViewFilter('all')}
-                className="px-6 py-2.5 rounded-2xl btn-vivid-blue on-vivid text-xs font-bold cursor-pointer"
-              >
-                Voltar para Visão do Casal
-              </button>
-            </div>
-          ) : (
-            <>
-              {activeTab === 'dashboard' && (
-                <DashboardView
-                  workspace={workspace}
-                  selectedMonth={selectedMonth}
-                  viewFilter={viewFilter}
-                  dateFilterMode={dateFilterMode}
-                  onOpenNewTx={handleOpenNewTx}
-                  onEditTx={handleOpenEditTx}
-                  onDuplicateTx={handleOpenDuplicateTx}
-                  onDeleteTx={setTxToDelete}
-                  onToggleTxStatus={handleToggleTxStatus}
-                  onNavigateTab={setActiveTab}
-                />
-              )}
-
-              {activeTab === 'transactions' && (
-                <TransactionsView
-                  workspace={workspace}
-                  selectedMonth={selectedMonth}
-                  viewFilter={viewFilter}
-                  dateFilterMode={dateFilterMode}
-                  sessionRole={session.role}
-                  onOpenNewTx={handleOpenNewTx}
-                  onEditTx={handleOpenEditTx}
-                  onDuplicateTx={handleOpenDuplicateTx}
-                  onDeleteTx={setTxToDelete}
-                  onToggleTxStatus={handleToggleTxStatus}
-                />
-              )}
-
-              {activeTab === 'cards' && (
-                <CreditCardsView
-                  workspace={workspace}
-                  selectedMonth={selectedMonth}
-                  sessionRole={session.role}
-                  onSaveCard={handleSaveCard}
-                  onDeleteCard={handleDeleteCard}
-                  onSaveInvoicePayment={handleSaveInvoicePayment}
-                  onDeleteInvoicePayment={handleDeleteInvoicePayment}
-                  onOpenNewCardExpense={() => handleOpenNewTx('expense')}
-                  onEditTx={handleOpenEditTx}
-                  onDuplicateTx={handleOpenDuplicateTx}
-                  onDeleteTx={setTxToDelete}
-                />
-              )}
-
-              {activeTab === 'accounts' && (
-                <AccountsView
-                  workspace={workspace}
-                  selectedMonth={selectedMonth}
-                  sessionRole={session.role}
-                  onSaveAccount={handleSaveAccount}
-                  onDeleteAccount={handleDeleteAccount}
-                  onOpenTransferModal={() => handleOpenNewTx('transfer')}
-                />
-              )}
-
-              {activeTab === 'approvals' && (
-                <ApprovalsView
-                  workspace={workspace}
-                  sessionRole={session.role}
-                  onApprove={handleApproveMovement}
-                  onReject={handleRejectMovement}
-                  onCancelRequest={handleCancelMovement}
-                />
-              )}
-
-              {activeTab === 'budgets' && (
-                <BudgetsView
-                  workspace={workspace}
-                  selectedMonth={selectedMonth}
-                  dateFilterMode={dateFilterMode}
-                  onSaveBudget={handleSaveBudget}
-                  onDeleteBudget={handleDeleteBudget}
-                  onEditTx={handleOpenEditTx}
-                />
-              )}
-
-              {activeTab === 'goals' && (
-                <GoalsView
-                  workspace={workspace}
-                  onSaveGoal={handleSaveGoal}
-                  onDeleteGoal={handleDeleteGoal}
-                />
-              )}
-
-              {activeTab === 'categories' && (
-                <CategoriesView
-                  workspace={workspace}
-                  onSaveCategory={handleSaveCategory}
-                  onDeleteCategory={handleDeleteCategory}
-                  onSaveTag={handleSaveTag}
-                  onDeleteTag={handleDeleteTag}
-                />
-              )}
-
-              {activeTab === 'settings' && (
-                <CoupleSettingsView
-                  workspace={workspace}
-                  cloudConnected={cloudConnected}
-                  onSaveMembers={handleSaveMembers}
-                  onResetDemoData={handleResetToClean}
-                  onForceSync={syncFromCloud}
-                />
-              )}
-            </>
-          )}
-        </main>
-      </div>
-
-      {/* Barra de Navegação Inferior Mobile (Liquid Glass) */}
-      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 p-2">
-        <div className="liquid-glass-elevated rounded-3xl px-3 py-2 flex items-center justify-around border border-white/25">
-          <button
-            type="button"
-            onClick={() => setActiveTab('dashboard')}
-            className={`flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-2xl text-[10px] font-bold cursor-pointer ${
-              activeTab === 'dashboard' ? 'text-[#2563EB] dark:text-[#60A5FA]' : 'text-slate-400'
-            }`}
-          >
-            <LayoutDashboard size={18} />
-            Início
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('transactions')}
-            className={`flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-2xl text-[10px] font-bold cursor-pointer ${
-              activeTab === 'transactions' ? 'text-[#2563EB] dark:text-[#60A5FA]' : 'text-slate-400'
-            }`}
-          >
-            <ListOrdered size={18} />
-            Extrato
-          </button>
-
-          {/* Botão Central Flutuante + */}
-          <button
-            type="button"
-            onClick={() => handleOpenNewTx('expense')}
-            className="w-12 h-12 -mt-6 rounded-2xl btn-vivid-blue on-vivid flex items-center justify-center text-white shadow-xl cursor-pointer"
-          >
-            <Plus size={24} />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('cards')}
-            className={`flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-2xl text-[10px] font-bold cursor-pointer ${
-              activeTab === 'cards' ? 'text-[#2563EB] dark:text-[#60A5FA]' : 'text-slate-400'
-            }`}
-          >
-            <CardIcon size={18} />
-            Cartões
-          </button>
-
-          {/* Botão Mais que abre a lista suspensa modal */}
-          <button
-            type="button"
-            onClick={() => setIsMobileMoreOpen(true)}
-            className={`flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-2xl text-[10px] font-bold cursor-pointer relative ${
-              [
-                'accounts',
-                'approvals',
-                'budgets',
-                'goals',
-                'categories',
-                'settings',
-              ].includes(activeTab)
-                ? 'text-[#2563EB] dark:text-[#60A5FA]'
-                : 'text-slate-400'
-            }`}
-          >
-            <MoreHorizontal size={18} />
-            Mais
-            {pendingApprovalsCount > 0 && (
-              <span className="w-2 h-2 rounded-full bg-[#F43F5E] absolute top-1 right-2" />
-            )}
-          </button>
-        </div>
-      </nav>
-
-      {/* Modal / Bottom Sheet Mobile para "Mais Opções" */}
-      {isMobileMoreOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in">
-          <div className="w-full sm:max-w-md liquid-glass-elevated rounded-t-3xl sm:rounded-3xl p-5 border border-white/20 shadow-2xl max-h-[85vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 mb-3 border-b border-white/10">
-              <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-                <MoreHorizontal size={18} className="text-[#2563EB]" />
-                Mais Opções
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsMobileMoreOpen(false)}
-                className="p-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 gap-2">
-              {moreMenuItems.map((item) => {
-                const Icon = item.icon;
-                const isCurrent = activeTab === item.id;
-                return (
+              ) : (
+                <div className="px-3.5 py-2 rounded-full bg-slate-100 dark:bg-black/20 border border-slate-200 dark:border-white/10 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <KeyRound size={12} className="text-[#1877F2] shrink-0" />
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400">Token:</span>
+                    <span className="font-mono text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                      {workspace.roomToken}
+                    </span>
+                  </div>
                   <button
-                    key={item.id}
                     type="button"
-                    onClick={() => {
-                      setActiveTab(item.id);
-                      setIsMobileMoreOpen(false);
-                    }}
-                    className={`flex items-center justify-between p-3.5 rounded-2xl transition cursor-pointer text-left ${
-                      isCurrent
-                        ? 'bg-[#2563EB]/25 border border-[#2563EB]/50'
-                        : 'hover:bg-white/10 border border-transparent'
-                    }`}
+                    onClick={handleCopySidebarToken}
+                    title="Copiar Token da Sala"
+                    className="p-1 rounded-full hover:bg-slate-200 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0 transition"
                   >
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-[#2563EB]/15 border border-[#2563EB]/30 flex items-center justify-center text-[#2563EB] shrink-0">
-                        <Icon size={20} />
-                      </div>
-                      <div>
-                        <div className="text-sm font-bold text-white flex items-center gap-2">
-                          {item.label}
+                    {copiedTokenBadge ? (
+                      <Check size={12} className="text-[#109868]" />
+                    ) : (
+                      <Copy size={12} />
+                    )}
+                  </button>
+                </div>
+              ))}
+
+            {/* Navegação Agrupada */}
+            <div className="space-y-5 w-full">
+              <nav className="space-y-2 w-full">
+                {mainNavItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <div key={item.id} className="relative group w-full">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab(item.id)}
+                        className={`w-full py-2 rounded-full text-xs font-semibold flex items-center transition-colors cursor-pointer ${
+                          isSidebarCollapsed
+                            ? 'justify-center px-0'
+                            : 'justify-between px-3.5'
+                        } ${
+                          active
+                            ? 'bg-slate-100 dark:bg-white/10 text-slate-900 dark:text-white'
+                            : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        <div
+                          className={`flex items-center ${
+                            isSidebarCollapsed ? 'justify-center relative' : 'gap-3'
+                          }`}
+                        >
+                          <Icon
+                            size={16}
+                            className={active ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}
+                          />
+                          {!isSidebarCollapsed && <span>{item.label}</span>}
+                          {isSidebarCollapsed && item.badge && (
+                            <span className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-[#D94332] animate-pulse" />
+                          )}
+                        </div>
+                        {!isSidebarCollapsed && item.badge && (
+                          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-[#D94332] on-vivid text-white">
+                            {item.badge}
+                          </span>
+                        )}
+                      </button>
+
+                      {/* Floating Tooltip no modo colapsado */}
+                      {isSidebarCollapsed && (
+                        <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-full bg-slate-900 border border-white/15 text-xs font-bold text-white shadow-xl whitespace-nowrap z-50 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5">
+                          <span>{item.label}</span>
                           {item.badge && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#F43F5E] text-white">
+                            <span className="px-1.5 py-0.2 rounded-full text-[9px] font-extrabold bg-[#D94332] text-white">
                               {item.badge}
                             </span>
                           )}
                         </div>
-                        <div className="text-xs text-slate-400">{item.description}</div>
-                      </div>
+                      )}
                     </div>
-                    <ChevronRight size={18} className="text-slate-500 shrink-0" />
+                  );
+                })}
+              </nav>
+
+              <div>
+                {isSidebarCollapsed ? (
+                  <div className="h-px bg-slate-200 dark:bg-white/10 my-2 w-8 mx-auto" />
+                ) : (
+                  <div className="px-3.5 pt-3 pb-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Planejar
+                  </div>
+                )}
+                <nav className="space-y-2 w-full">
+                  {planNavItems.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeTab === item.id;
+                    return (
+                      <div key={item.id} className="relative group w-full">
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab(item.id)}
+                          className={`w-full py-2 rounded-full text-xs font-semibold flex items-center transition-colors cursor-pointer ${
+                            isSidebarCollapsed
+                              ? 'justify-center px-0'
+                              : 'gap-3 px-3.5'
+                          } ${
+                            active
+                              ? 'bg-slate-100 dark:bg-white/10 text-slate-900 dark:text-white'
+                              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
+                          }`}
+                        >
+                          <Icon
+                            size={16}
+                            className={active ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}
+                          />
+                          {!isSidebarCollapsed && <span>{item.label}</span>}
+                        </button>
+
+                        {/* Floating Tooltip no modo colapsado */}
+                        {isSidebarCollapsed && (
+                          <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-full bg-slate-900 border border-white/15 text-xs font-bold text-white shadow-xl whitespace-nowrap z-50 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
+                            {item.label}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </nav>
+              </div>
+
+              <div>
+                {isSidebarCollapsed ? (
+                  <div className="h-px bg-slate-200 dark:bg-white/10 my-2 w-8 mx-auto" />
+                ) : (
+                  <div className="px-3.5 pt-3 pb-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Analisar
+                  </div>
+                )}
+                <nav className="space-y-2 w-full">
+                  {analysisNavItems.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeTab === item.id;
+                    return (
+                      <div key={item.id} className="relative group w-full">
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab(item.id)}
+                          className={`w-full py-2 rounded-full text-xs font-semibold flex items-center transition-colors cursor-pointer ${
+                            isSidebarCollapsed
+                              ? 'justify-center px-0'
+                              : 'gap-3 px-3.5'
+                          } ${
+                            active
+                              ? 'bg-slate-100 dark:bg-white/10 text-slate-900 dark:text-white'
+                              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
+                          }`}
+                        >
+                          <Icon
+                            size={16}
+                            className={active ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}
+                          />
+                          {!isSidebarCollapsed && <span>{item.label}</span>}
+                        </button>
+
+                        {/* Floating Tooltip no modo colapsado */}
+                        {isSidebarCollapsed && (
+                          <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-full bg-slate-900 border border-white/15 text-xs font-bold text-white shadow-xl whitespace-nowrap z-50 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
+                            {item.label}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </nav>
+              </div>
+
+              <div>
+                {isSidebarCollapsed ? (
+                  <div className="h-px bg-slate-200 dark:bg-white/10 my-2 w-8 mx-auto" />
+                ) : (
+                  <div className="px-3.5 pt-3 pb-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Configurar
+                  </div>
+                )}
+                <nav className="space-y-2 w-full">
+                  {systemNavItems.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeTab === item.id;
+                    return (
+                      <div key={item.id} className="relative group w-full">
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab(item.id)}
+                          className={`w-full py-2 rounded-full text-xs font-semibold flex items-center transition-colors cursor-pointer ${
+                            isSidebarCollapsed
+                              ? 'justify-center px-0'
+                              : 'gap-3 px-3.5'
+                          } ${
+                            active
+                              ? 'bg-slate-100 dark:bg-white/10 text-slate-900 dark:text-white'
+                              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
+                          }`}
+                        >
+                          <Icon
+                            size={16}
+                            className={active ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}
+                          />
+                          {!isSidebarCollapsed && <span>{item.label}</span>}
+                        </button>
+
+                        {/* Floating Tooltip no modo colapsado */}
+                        {isSidebarCollapsed && (
+                          <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-full bg-slate-900 border border-white/15 text-xs font-bold text-white shadow-xl whitespace-nowrap z-50 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
+                            {item.label}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </nav>
+              </div>
+
+              {/* Seção Tema */}
+              <div>
+                {isSidebarCollapsed ? (
+                  <div className="h-px bg-slate-200 dark:bg-white/10 my-2 w-8 mx-auto" />
+                ) : (
+                  <div className="px-3.5 pt-3 pb-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Tema
+                  </div>
+                )}
+                <div className="relative group w-full">
+                  <button
+                    type="button"
+                    onClick={toggleTheme}
+                    title="Alternar tema do sistema"
+                    className={`w-full py-2 rounded-full text-xs font-semibold flex items-center transition-colors cursor-pointer text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white ${
+                      isSidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-3.5'
+                    }`}
+                  >
+                    {theme === 'dark' ? (
+                      <Sun size={16} className="text-slate-500 dark:text-slate-400" />
+                    ) : (
+                      <Moon size={16} className="text-slate-500 dark:text-slate-400" />
+                    )}
+                    {!isSidebarCollapsed && <span>{theme === 'dark' ? 'Modo claro' : 'Modo escuro'}</span>}
                   </button>
-                );
-              })}
+                  {isSidebarCollapsed && (
+                    <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-full bg-slate-900 border border-white/15 text-xs font-bold text-white shadow-xl whitespace-nowrap z-50 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
+                      {theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </aside>
+        )}
+
+      {/* =========================================================
+          CONTEÚDO PRINCIPAL
+         ========================================================= */}
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 max-w-full overflow-x-hidden overflow-y-auto pb-20 lg:pb-8">
+
+        {/* Área Principal com Transição Suave de Slide (.animate-screen-slide) */}
+        <main className="px-3 sm:px-6 pt-4 flex-1 w-full min-w-0">
+          <div key={activeTab} className="animate-screen-slide">
+            {activeTab === 'dashboard' && (
+              <DashboardView
+                workspace={workspace}
+                selectedMonth={selectedMonth}
+                viewFilter={viewFilter}
+                dateFilterMode={dateFilterMode}
+                sessionRole={session.role}
+                onOpenNewTx={handleOpenNewTx}
+                onEditTx={handleOpenEditTx}
+                onDuplicateTx={handleOpenDuplicateTx}
+                onDeleteTx={setTxToDelete}
+                onToggleTxStatus={handleToggleTxStatus}
+                onNavigateTab={setActiveTab}
+              />
+            )}
+
+            {activeTab === 'transactions' && (
+              <TransactionsView
+                workspace={workspace}
+                selectedMonth={selectedMonth}
+                viewFilter={viewFilter}
+                dateFilterMode={dateFilterMode}
+                sessionRole={session.role}
+                initialAccountFilter={selectedAccountFilterForTx}
+                onClearAccountFilter={() => setSelectedAccountFilterForTx('all')}
+                typeFilter={txSubTab}
+                onTypeFilterChange={setTxSubTab}
+                searchQuery={accountSearchQuery}
+                sortMode={txSortMode}
+                toggleFiltersTrigger={txFiltersTrigger}
+                exportTrigger={txExportTrigger}
+                onOpenNewTx={handleOpenNewTx}
+                onEditTx={handleOpenEditTx}
+                onDuplicateTx={handleOpenDuplicateTx}
+                onDeleteTx={setTxToDelete}
+                onToggleTxStatus={handleToggleTxStatus}
+              />
+            )}
+
+            {activeTab === 'cards' && (
+              <CreditCardsView
+                workspace={workspace}
+                selectedMonth={selectedMonth}
+                sessionRole={session.role}
+                onSaveCard={handleSaveCard}
+                onDeleteCard={handleDeleteCard}
+                onSaveInvoicePayment={handleSaveInvoicePayment}
+                onDeleteInvoicePayment={handleDeleteInvoicePayment}
+                onOpenNewCardExpense={(cardId) =>
+                  handleOpenNewTx('expense', 'credit_card', undefined, undefined, cardId)
+                }
+                onEditTx={handleOpenEditTx}
+                onDuplicateTx={handleOpenDuplicateTx}
+                onDeleteTx={setTxToDelete}
+                onSaveNewTransactions={handleSaveNewTransactions}
+                onChangeMonth={setSelectedMonth}
+                onUpdateCreditCardMonths={handleUpdateCreditCardMonths}
+                openNewCardTrigger={triggerOpenNewCard}
+                openRefundTrigger={triggerOpenRefund}
+                onActiveCardDetailChange={(card, actions) => {
+                  if (card && actions) {
+                    setActiveCardDetail({ card, actions });
+                  } else {
+                    setActiveCardDetail(null);
+                  }
+                }}
+              />
+            )}
+
+            {activeTab === 'accounts' && (
+              <AccountsView
+                workspace={workspace}
+                selectedMonth={selectedMonth}
+                openCreateTrigger={triggerOpenNewAccount}
+                onResetCreateTrigger={() => setTriggerOpenNewAccount(0)}
+                sessionRole={session.role}
+                searchQuery={accountSearchQuery}
+                filterInvestmentsOnly={filterInvestmentsOnly}
+                sortMode={accountSortMode}
+                includeOverdraftInTotals={includeOverdraftInTotals}
+                activeTabOverride={accountsTabOverride}
+                onClearSearch={() => setAccountSearchQuery('')}
+                onSaveAccount={handleSaveAccount}
+                onDeleteAccount={handleDeleteAccount}
+                onOpenTransferModal={() => handleOpenNewTx('transfer')}
+                onAdjustBalance={handleAdjustAccountBalance}
+                onResetMonthBalance={handleResetAccountMonthBalance}
+                onArchiveAccount={handleArchiveAccount}
+                onSetDefaultAccount={handleSetDefaultAccount}
+                onReorderAccounts={handleReorderAccounts}
+                onOpenNewTxForAccount={(accId, type) =>
+                  handleOpenNewTx(type || 'expense', 'account', accId)
+                }
+                onEditTx={handleOpenEditTx}
+                onToggleTxStatus={handleToggleTxStatus}
+                onDeleteTx={setTxToDelete}
+                onNavigateToTransactions={(accId) => {
+                  setSelectedAccountFilterForTx(accId);
+                  setActiveTab('transactions');
+                }}
+              />
+            )}
+
+            {activeTab === 'approvals' && (
+              <ApprovalsView
+                workspace={workspace}
+                sessionRole={session.role}
+                onApprove={handleApproveMovement}
+                onReject={handleRejectMovement}
+                onCancelRequest={handleCancelMovement}
+              />
+            )}
+
+            {activeTab === 'budgets' && (
+              <BudgetsView
+                workspace={workspace}
+                selectedMonth={selectedMonth}
+                dateFilterMode={dateFilterMode}
+                sessionRole={session.role}
+                onSaveBudget={handleSaveBudget}
+                onDeleteBudget={handleDeleteBudget}
+                onEditTx={handleOpenEditTx}
+              />
+            )}
+
+            {activeTab === 'goals' && (
+              <GoalsView
+                workspace={workspace}
+                sessionRole={session.role}
+                onSaveGoal={handleSaveGoal}
+                onDeleteGoal={handleDeleteGoal}
+              />
+            )}
+
+            {activeTab === 'calendar' && (
+              <CalendarView
+                workspace={workspace}
+                selectedMonth={selectedMonth}
+                sessionRole={session.role}
+                viewFilter={viewFilter}
+                dateReference={calendarDateReference}
+                groupByDay={calendarGroupByDay}
+                considerIgnoredInTotals={calendarConsiderIgnoredInTotals}
+                groupCardExpenses={calendarGroupCardExpenses}
+                onOpenNewTx={handleOpenNewTx}
+                onEditTx={handleOpenEditTx}
+              />
+            )}
+
+            {activeTab === 'categories' && (
+              <CategoriesView
+                workspace={workspace}
+                onSaveCategory={handleSaveCategory}
+                onDeleteCategory={handleDeleteCategory}
+                onSaveTag={handleSaveTag}
+                onDeleteTag={handleDeleteTag}
+                onSaveAccountCategory={handleSaveAccountCategory}
+                onDeleteAccountCategory={handleDeleteAccountCategory}
+              />
+            )}
+
+            {activeTab === 'settings' && (
+              <CoupleSettingsView
+                workspace={workspace}
+                sessionRole={session.role}
+                cloudConnected={cloudConnected}
+                onSaveMembers={handleSaveMembers}
+                onUpdateRoomToken={handleUpdateRoomToken}
+                onApprovePartnerJoin={handleApproveMovement}
+                onResetDemoData={handleResetToClean}
+                onForceSync={syncFromCloud}
+              />
+            )}
+          </div>
+        </main>
+      </div>
+    </div>
+
+      {/* =========================================================
+          GAVETA LATERAL ESQUERDA MOBILE (Navigation Drawer)
+         ========================================================= */}
+      {isMobileDrawerOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 modal-backdrop flex"
+          onClick={() => setIsMobileDrawerOpen(false)}
+        >
+          <div
+            className="w-72 max-w-[82vw] h-full bg-white dark:bg-[#1E293B] border-r border-slate-200 dark:border-slate-700/80 p-4 flex flex-col justify-between overflow-y-auto animate-drawer-right shadow-2xl rounded-r-[24px]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-4">
+              {/* Header do Usuário na Gaveta */}
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-700">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className="w-10 h-10 rounded-full on-vivid text-white flex items-center justify-center font-extrabold text-sm shrink-0"
+                    style={{ backgroundColor: currentMember.avatarColor }}
+                  >
+                    {currentMember.name.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                      {currentMember.name}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {session.email}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsMobileDrawerOpen(false)}
+                  className="p-1.5 rounded-lg bg-slate-100 dark:bg-white/5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Token da Sala na Gaveta Mobile */}
+              {workspace.roomToken && (
+                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <KeyRound size={13} className="text-[#1877F2]" />
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Token:</span>
+                    <span className="font-mono text-xs font-extrabold text-slate-900 dark:text-white">
+                      {workspace.roomToken}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopySidebarToken}
+                    className="px-2 py-1 rounded-lg bg-[#1877F2] on-vivid text-[10px] font-bold text-white cursor-pointer"
+                  >
+                    {copiedTokenBadge ? 'Copiado!' : 'Copiar'}
+                  </button>
+                </div>
+              )}
+
+              {/* Links de Navegação */}
+              <nav className="space-y-1">
+                {[...mainNavItems, ...planNavItems, ...analysisNavItems, ...systemNavItems].map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(item.id);
+                        setIsMobileDrawerOpen(false);
+                      }}
+                      className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#1877F2] on-vivid text-white shadow-sm'
+                          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <Icon
+                          size={17}
+                          className={active ? 'on-vivid text-white' : 'text-slate-500 dark:text-slate-400'}
+                        />
+                        <span>{item.label}</span>
+                      </div>
+                      {'badge' in item && typeof item.badge === 'number' && item.badge > 0 ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#D94332] on-vivid text-white">
+                          {item.badge}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+
+            {/* Rodapé Gaveta Mobile: Tema Dark/Light + Sair */}
+            <div className="pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2">
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  {theme === 'dark' ? (
+                    <Sun size={15} className="text-[#F0B400]" />
+                  ) : (
+                    <Moon size={15} className="text-[#1877F2]" />
+                  )}
+                  <span>Tema do sistema:</span>
+                </span>
+                <span className="text-slate-900 dark:text-white font-extrabold">
+                  {theme === 'dark' ? 'Modo Escuro' : 'Modo Claro'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#D94332]/15 text-[#D94332] text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <LogOut size={15} />
+                <span>Sair da conta</span>
+              </button>
             </div>
           </div>
         </div>
       )}
+
+
+
+      {/* Modal "Meu perfil" (o mesmo em todas as seções) */}
+      <ProfileModal
+        isOpen={isProfileModalOpen}
+        onClose={() => setIsProfileModalOpen(false)}
+        member={currentMember}
+        email={session.email}
+        role={session.role}
+        meName={meMember.name}
+        partnerName={partnerMember.name}
+        viewFilter={viewFilter}
+        onChangeViewFilter={setViewFilter}
+        onSwitchRole={handleSwitchRole}
+        roomToken={workspace.roomToken}
+        tokenCopied={copiedTokenBadge}
+        onCopyToken={handleCopySidebarToken}
+        pendingApprovals={pendingApprovalsCount}
+        onGoTo={setActiveTab}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onLogout={handleLogout}
+      />
 
       {/* Modal Principal de Criação / Edição / Duplicação de Lançamento */}
       <TransactionModal
@@ -1441,17 +2152,26 @@ export function App() {
           setIsTxModalOpen(false);
           setEditingTx(null);
           setDuplicatingTx(null);
+          setTxModalInitialAccountId(undefined);
+          setTxModalInitialDate(undefined);
         }}
         initialType={txModalInitialType}
+        initialPaymentMethod={txModalInitialPaymentMethod}
+        initialAccountId={txModalInitialAccountId}
+        initialCardId={txModalInitialCardId}
+        initialDate={txModalInitialDate}
         editingTransaction={editingTx}
         duplicatingTransaction={duplicatingTx}
         accounts={workspace.accounts}
         cards={workspace.cards}
+        cardMonths={workspace.creditCardMonths || []}
         categories={workspace.categories}
         tags={workspace.tags}
         members={workspace.members}
+        sessionRole={session.role}
         onSaveNew={handleSaveNewTransactions}
         onSaveEdit={handleSaveEditedTransaction}
+        onSaveCategory={handleSaveCategory}
       />
 
       {/* Modal de Exclusão de Lançamento (com as 3 opções de série/parcela) */}
@@ -1460,6 +2180,45 @@ export function App() {
         onClose={() => setTxToDelete(null)}
         transaction={txToDelete}
         onConfirmDelete={handleConfirmDeleteTransaction}
+      />
+
+      {/* Modais das Opções do Topbar (Canva Imagem 2 / Minhas Finanças) */}
+      <GroupAccountsModal
+        isOpen={isGroupModalOpen}
+        onClose={() => setIsGroupModalOpen(false)}
+        accounts={workspace.accounts}
+        onSaveAccount={handleSaveAccount}
+      />
+
+      <InvestmentEvolutionModal
+        isOpen={isInvestmentEvolutionModalOpen}
+        onClose={() => setIsInvestmentEvolutionModalOpen(false)}
+        workspace={workspace}
+        selectedMonth={selectedMonth}
+      />
+
+      <CategoryEvolutionModal
+        isOpen={isCategoryEvolutionModalOpen}
+        onClose={() => setIsCategoryEvolutionModalOpen(false)}
+        workspace={workspace}
+        selectedMonth={selectedMonth}
+      />
+
+      <CalculatorModal
+        isOpen={isCalculatorModalOpen}
+        onClose={() => setIsCalculatorModalOpen(false)}
+      />
+
+      <LegendModal
+        isOpen={isLegendModalOpen}
+        onClose={() => setIsLegendModalOpen(false)}
+      />
+
+      <ReorderAccountsModal
+        isOpen={isReorderModalOpen}
+        onClose={() => setIsReorderModalOpen(false)}
+        accounts={workspace.accounts}
+        onSaveOrder={handleReorderAccounts}
       />
     </div>
   );

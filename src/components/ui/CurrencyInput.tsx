@@ -8,6 +8,10 @@ interface CurrencyInputProps {
   className?: string;
   accentTextClass?: string;
   autoFocus?: boolean;
+  /** Variante sem caixa (linha limpa, estilo Minhas Finanças) */
+  plain?: boolean;
+  /** Variante sem caixa e alinhada à direita ("R$ 0,00"), usada em linhas de formulário. */
+  bare?: boolean;
 }
 
 /**
@@ -20,8 +24,10 @@ export function CurrencyInput({
   label,
   required = false,
   className = '',
-  accentTextClass = 'text-white',
+  accentTextClass = 'text-slate-900 dark:text-white',
   autoFocus = false,
+  plain = false,
+  bare = false,
 }: CurrencyInputProps) {
   const cents = Math.round((Number.isFinite(value) ? value : 0) * 100);
 
@@ -63,15 +69,31 @@ export function CurrencyInput({
     }
   };
 
+  if (bare) {
+    return (
+      <input
+        type="text"
+        inputMode="numeric"
+        required={required}
+        autoFocus={autoFocus}
+        value={`R$ ${formattedNumber}`}
+        onChange={handleChange}
+        onFocus={handleFocus}
+        onClick={handleClick}
+        className={`w-full bg-transparent border-0 outline-none text-base text-right ${accentTextClass} ${className}`}
+      />
+    );
+  }
+
   return (
     <div>
       {label && (
-        <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+        <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
           {label}
         </label>
       )}
       <div className="relative">
-        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400 pointer-events-none">
+        <span className={`absolute ${plain ? 'left-0' : 'left-3.5'} top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400 pointer-events-none`}>
           R$
         </span>
         <input
@@ -83,7 +105,11 @@ export function CurrencyInput({
           onChange={handleChange}
           onFocus={handleFocus}
           onClick={handleClick}
-          className={`w-full liquid-input rounded-2xl pl-10 pr-4 py-2.5 text-base font-extrabold text-right tracking-tight ${accentTextClass} ${className}`}
+          className={
+            plain
+              ? `w-full bg-transparent border-0 outline-none pl-8 pr-1 py-1 text-xl font-extrabold text-left tracking-tight ${accentTextClass} ${className}`
+              : `w-full mf-input rounded-2xl pl-10 pr-4 py-2.5 text-base font-extrabold text-right tracking-tight ${accentTextClass} ${className}`
+          }
         />
       </div>
     </div>

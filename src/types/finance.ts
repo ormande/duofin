@@ -13,21 +13,63 @@ export interface CoupleMember {
 
 export type AccountType = 'checking' | 'savings' | 'cash' | 'investment';
 
+/**
+ * Categoria dinâmica de conta (contas_cat do Minhas Finanças):
+ * Permite cadastros como Corrente, Poupança, Investimentos, Vale, Cripto, etc.
+ */
+export interface AccountCategory {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  isInvestment?: boolean;
+}
+
 export interface BankAccount {
   id: string;
   name: string;
   type: AccountType;
+  /** Vínculo com a Categoria de Conta personalizada (contas_cat). */
+  accountCategoryId?: string;
+  /** Saldo de abertura absoluto (antes de qualquer lançamento). Base do ledger mensal automático. */
   initialBalance: number;
   color: string;
   icon: string;
   owner: OwnerScope;
   includeInTotal: boolean;
+  /** Ordem de exibição na aba Contas (menor = primeiro). */
+  sortOrder: number;
+  /** Conta padrão para novos lançamentos. */
+  isDefault: boolean;
+  /** Soft-archive estilo Minhas Finanças; null/undefined = ativa. */
+  archivedAt?: string | null;
+  /** Limite de cheque especial / limite contratado da conta (Fase D — Minhas Finanças). */
+  overdraftLimit?: number;
+  /** ID da conta mãe para agrupamento pai/filho (subcontas/caixinhas) (Fase D — Minhas Finanças). */
+  parentAccountId?: string | null;
+  /** Número da conta bancária. */
+  accountNumber?: string;
+  /** Dados adicionais / observações da conta. */
+  additionalData?: string;
 }
+
+/**
+ * Saldo inicial do mês (ledger). Quando isCustom=true, sobrescreve o cálculo
+ * automático (abertura + efetivados anteriores ao mês) — usado por "Reajustar saldo".
+ */
+export interface AccountMonthBalance {
+  accountId: string;
+  month: string; // YYYY-MM
+  initialBalance: number;
+  isCustom: boolean;
+}
+
+export type CreditCardBrand = 'Visa' | 'Mastercard' | 'Elo' | 'Amex' | 'Hipercard' | 'Nubank' | 'Inter' | 'C6' | 'Outro';
 
 export interface CreditCard {
   id: string;
   name: string;
-  brand: 'Visa' | 'Mastercard' | 'Elo' | 'Amex' | 'Outro';
+  brand: CreditCardBrand;
   totalLimit: number;
   closingDay: number; // 1-31
   dueDay: number;     // 1-31
@@ -35,6 +77,56 @@ export interface CreditCard {
   color: string;
   icon: string;
   owner: OwnerScope;
+  /** Fechamento dinâmico (acompanha o calendário do emissor). */
+  dynamicClosing?: boolean;
+  /** Vencimento em dias úteis. */
+  dueOnBusinessDays?: boolean;
+  /** Fechamento somente em dias úteis (fechamento_dias_uteis). */
+  closingOnBusinessDays?: boolean;
+  /** Fechamento N dias antes do vencimento (dias_fechamento do Minhas Finanças). */
+  daysBeforeDueClosing?: number;
+  /** Cartão principal (usado como padrão em novos lançamentos). */
+  isMain?: boolean;
+  /** Últimos 4 dígitos para identificação (num_cartao). */
+  lastFourDigits?: string;
+  /** Se true, vincula ações diretamente à conta bancária padrão sem perguntar (conta_vinculada). */
+  isLinkedAccount?: boolean;
+  /** Ordem de exibição visual configurável (sequence). */
+  sortOrder?: number;
+  /** Soft-archive / exclusão lógica. */
+  archivedAt?: string | null;
+}
+
+/**
+ * Ciclo Mensal da Fatura de Cartão (cartoes_credito_mes do Minhas Finanças):
+ * Permite que um mês específico tenha limite customizado (ex: Natal), datas de
+ * vencimento/fechamento alteradas ou controle de status de pagamento e carry-over de saldo.
+ */
+export type InvoiceStatus = 'open' | 'closed' | 'paid';
+
+export interface CreditCardMonth {
+  id: string;              // `${cardId}_${month}`
+  cardId: string;
+  month: string;           // YYYY-MM
+  /** Limite customizado para o mês (ex: limite emergencial). Se ausente, usa totalLimit do cartão. */
+  customLimit?: number;
+  /** Fechamento e vencimento customizados para este mês específico. */
+  customClosingDay?: number;
+  customDueDay?: number;
+  /** Status da fatura: aberta, fechada ou paga. */
+  status: InvoiceStatus;
+  /** Saldo remanescente devedor vindo de pagamentos parciais do mês anterior. */
+  carryOverBalance?: number;
+  /** Encargos/juros aplicados na rolagem de saldo ou parcelamento de fatura. */
+  interestAmount?: number;
+  /** Valor pago acumulado neste ciclo. */
+  paidAmount?: number;
+  /** Conta bancária que efetuou o pagamento. */
+  paymentAccountId?: string;
+  /** Data em que o pagamento foi registrado (YYYY-MM-DD). */
+  paidDate?: string;
+  /** Observações ou histórico de ajuste deste ciclo. */
+  notes?: string;
 }
 
 export interface InvoicePayment {
@@ -102,6 +194,12 @@ export interface Transaction {
   totalInstallments?: number;         // e.g. 10
   notes?: string;
   isRefund?: boolean;                 // Estorno no cartão
+  isIgnored?: boolean;                // Ignorado nos totais / relatórios
+  // Campos avançados de Cartão de Crédito (Padrão Minhas Finanças)
+  refundedTransactionId?: string;     // id_despesa_estornada: vínculo do estorno com a despesa original
+  isAdvancePayment?: boolean;         // adiantamento_fatura = 'S': amortização pré-fechamento
+  consumesLimit?: boolean;            // limite_cartao = 'S': consome limite (default true)
+  purchaseDate?: string;              // data_evento: data real da maquininha/online
 }
 
 export type BudgetScopeType = 'category' | 'tag' | 'card';
@@ -146,7 +244,7 @@ export type MovementApprovalStatus = 'pending' | 'approved' | 'rejected';
 export interface MovementApproval {
   id: string;
   action: MovementApprovalAction;
-  targetType: 'transaction' | 'account' | 'card' | 'budget';
+  targetType: 'transaction' | 'account' | 'card' | 'budget' | 'partner_join';
   requestedBy: PersonRole; // Quem solicitou a alteração
   createdAt: string;       // YYYY-MM-DD HH:mm
   status: MovementApprovalStatus;
@@ -158,10 +256,28 @@ export interface MovementApproval {
   reviewedBy?: PersonRole;
 }
 
+export interface RegisteredUserAccount {
+  id: string;
+  email: string;
+  password: string;
+  name: string;
+  role: PersonRole;
+  status: 'approved' | 'pending_approval' | 'rejected';
+  requestedAt: string;
+}
+
 export interface WorkspaceData {
+  roomToken?: string;
+  registeredUsers?: RegisteredUserAccount[];
   members: CoupleMember[];
   accounts: BankAccount[];
+  /** Ledger mensal de saldo inicial por conta (Fase A — padrão Minhas Finanças). */
+  accountMonthBalances: AccountMonthBalance[];
+  /** Categorias dinâmicas de contas (Fase C — padrão Minhas Finanças contas_cat). */
+  accountCategories?: AccountCategory[];
   cards: CreditCard[];
+  /** Ciclos mensais das faturas (cartoes_credito_mes — limites, status e carry-overs). */
+  creditCardMonths?: CreditCardMonth[];
   invoicePayments: InvoicePayment[];
   categories: Category[];
   tags: TagItem[];

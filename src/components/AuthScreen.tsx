@@ -1,14 +1,29 @@
 import React, { useState } from 'react';
-import { AppUserSession, authenticateEmailPassword } from '../lib/supabase';
-import { CoupleMember } from '../types/finance';
-import { Lock, Mail, User, Sparkles, ArrowRight, ShieldCheck, Heart, Users } from 'lucide-react';
+import {
+  AppUserSession,
+  authenticateEmailPassword,
+  generateRoomToken,
+} from '../lib/supabase';
+import { CoupleMember, WorkspaceData } from '../types/finance';
+import {
+  Lock,
+  Mail,
+  User,
+  KeyRound,
+  ArrowRight,
+  ShieldCheck,
+  Heart,
+  Users,
+  RefreshCw,
+} from 'lucide-react';
 
 interface AuthScreenProps {
   members: CoupleMember[];
-  onSuccess: (session: AppUserSession, registeredMember?: CoupleMember) => void;
+  roomToken?: string;
+  onSuccess: (session: AppUserSession, updatedWorkspace?: WorkspaceData) => void;
 }
 
-export function AuthScreen({ members, onSuccess }: AuthScreenProps) {
+export function AuthScreen({ members, roomToken, onSuccess }: AuthScreenProps) {
   const member1 = members.find((m) => m.role === 'me') || members[0];
   const member2 = members.find((m) => m.role === 'partner') || members[1];
 
@@ -16,24 +31,15 @@ export function AuthScreen({ members, onSuccess }: AuthScreenProps) {
   const isMember2Registered = Boolean(member2?.isRegistered);
   const bothRegistered = isMember1Registered && isMember2Registered;
 
-  // Se nenhum membro se registrou, o padrão pode ser registro. Se já houver alguém, login.
-  const [mode, setMode] = useState<'login' | 'register'>(
-    !isMember1Registered && !isMember2Registered ? 'register' : 'login'
-  );
-
+  const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
+  const [customOrInputToken, setCustomOrInputToken] = useState(() =>
+    !isMember1Registered ? roomToken || generateRoomToken() : ''
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-
-  // Determina qual perfil está sendo criado no registro
-  const targetRoleToRegister = !isMember1Registered ? 'me' : 'partner';
-  const partnerAlreadyRegisteredName = isMember1Registered
-    ? member1.name
-    : isMember2Registered
-    ? member2.name
-    : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -46,53 +52,32 @@ export function AuthScreen({ members, onSuccess }: AuthScreenProps) {
           setError('Por favor, informe seu nome.');
           return;
         }
+        if (isMember1Registered && !customOrInputToken.trim()) {
+          setError(
+            `Informe o Token da Sala fornecido por ${member1?.name || 'seu par'}.`
+          );
+          return;
+        }
 
         const res = await authenticateEmailPassword(
           'register',
           email,
           password,
           name.trim(),
-          targetRoleToRegister
+          customOrInputToken.trim()
         );
 
         if (res.error) {
           setError(res.error);
         } else if (res.session) {
-          const registeredMemberObj: CoupleMember = {
-            id: targetRoleToRegister === 'me' ? 'member-me' : 'member-partner',
-            name: name.trim(),
-            role: targetRoleToRegister,
-            avatarColor: targetRoleToRegister === 'me' ? '#2563EB' : '#EC4899',
-            email: email.trim().toLowerCase(),
-            isRegistered: true,
-          };
-          onSuccess(res.session, registeredMemberObj);
+          onSuccess(res.session, res.updatedWorkspace);
         }
       } else {
-        // Mode: Login
         const res = await authenticateEmailPassword('login', email, password);
-
         if (res.error) {
           setError(res.error);
         } else if (res.session) {
-          // Detecta a role com base no email cadastrado nos membros
-          let resolvedRole: 'me' | 'partner' = res.session.role;
-          let resolvedName = res.session.name;
-
-          const normEmail = email.trim().toLowerCase();
-          if (member1?.email && member1.email.toLowerCase() === normEmail) {
-            resolvedRole = 'me';
-            resolvedName = member1.name;
-          } else if (member2?.email && member2.email.toLowerCase() === normEmail) {
-            resolvedRole = 'partner';
-            resolvedName = member2.name;
-          }
-
-          onSuccess({
-            ...res.session,
-            role: resolvedRole,
-            name: resolvedName,
-          });
+          onSuccess(res.session, res.updatedWorkspace);
         }
       }
     } catch (err: any) {
@@ -103,44 +88,52 @@ export function AuthScreen({ members, onSuccess }: AuthScreenProps) {
   };
 
   return (
-    <div className="min-h-screen liquid-bg-canvas flex items-center justify-center p-4">
-      <div className="w-full max-w-md liquid-glass-elevated rounded-3xl p-7 sm:p-8 border border-white/15 shadow-2xl">
+    <div className="min-h-screen mf-canvas flex items-center justify-center p-4">
+      <div className="w-full max-w-md mf-card rounded-2xl p-6 sm:p-8 shadow-xl animate-modal-panel">
         {/* Brand Header */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl mb-3.5 shadow-lg">
-            <img src="/icon.svg" alt="DuoFin Logo" className="w-16 h-16 rounded-2xl" />
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl mb-3 shadow-md">
+            <img src="/icon.svg" alt="DuoFin Logo" className="w-14 h-14 rounded-2xl" />
           </div>
           <h1 className="text-2xl font-extrabold text-white tracking-tight">
-            Duo<span className="text-[#2563EB]">Fin</span>
+            Duo<span className="text-[#1877F2]">Fin</span>
           </h1>
-          <p className="text-xs text-slate-400 mt-1 flex items-center justify-center gap-1.5">
-            <Sparkles size={13} className="text-[#10B981]" />
-            Finanças Inteligentes para o Casal
+          <p className="text-xs text-slate-400 mt-1">
+            Gestão Financeira Pessoal e do Casal
           </p>
         </div>
 
         {/* Toggle Login / Cadastro */}
-        <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-black/30 border border-white/10 mb-6">
+        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/25 border border-white/10 mb-5">
           <button
             type="button"
             onClick={() => {
               setMode('login');
               setError('');
             }}
-            className={`py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-              mode === 'login' ? 'btn-vivid-blue on-vivid' : 'text-slate-400 hover:text-white'
+            className={`py-2.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+              mode === 'login'
+                ? 'btn-vivid-blue on-vivid'
+                : 'text-slate-400 hover:text-white'
             }`}
           >
-            Entrar
+            Entrar (Já tenho conta)
           </button>
           <button
             type="button"
             onClick={() => {
               setMode('register');
               setError('');
+              if (!isMember1Registered && !customOrInputToken) {
+                setCustomOrInputToken(roomToken || generateRoomToken());
+              } else if (isMember1Registered) {
+                setCustomOrInputToken('');
+              }
             }}
-            className={`py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-              mode === 'register' ? 'btn-vivid-blue on-vivid' : 'text-slate-400 hover:text-white'
+            className={`py-2.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+              mode === 'register'
+                ? 'btn-vivid-blue on-vivid'
+                : 'text-slate-400 hover:text-white'
             }`}
           >
             Cadastrar
@@ -148,20 +141,33 @@ export function AuthScreen({ members, onSuccess }: AuthScreenProps) {
         </div>
 
         {error && (
-          <div className="mb-4 p-3 rounded-2xl bg-[#F43F5E]/15 border border-[#F43F5E]/50 text-xs font-semibold text-[#F43F5E]">
-            {error}
+          <div className="mb-4 p-3.5 rounded-xl bg-[#D94332]/15 border border-[#D94332]/50 text-xs font-semibold text-[#D94332] space-y-2">
+            <div>{error}</div>
+            {mode === 'login' && error.includes('não está cadastrado') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('register');
+                  setError('');
+                }}
+                className="underline font-bold text-[#1877F2] cursor-pointer block"
+              >
+                Ir para Cadastro agora →
+              </button>
+            )}
           </div>
         )}
 
-        {/* Se ambos já estiverem cadastrados e usuário tentar registrar */}
         {mode === 'register' && bothRegistered ? (
-          <div className="p-5 rounded-2xl bg-white/5 border border-white/10 text-center space-y-3">
-            <div className="w-10 h-10 rounded-2xl bg-[#2563EB]/20 border border-[#2563EB]/40 flex items-center justify-center mx-auto text-[#2563EB]">
+          <div className="p-5 rounded-xl bg-white/5 border border-white/10 text-center space-y-3">
+            <div className="w-11 h-11 rounded-xl bg-[#1877F2]/15 border border-[#1877F2]/30 flex items-center justify-center mx-auto text-[#1877F2]">
               <Users size={20} />
             </div>
-            <h4 className="text-sm font-extrabold text-white">Casal Já Cadastrado!</h4>
-            <p className="text-xs text-slate-300">
-              O espaço já possui os dois perfis cadastrados ({member1.name} e {member2.name}). Por favor, acesse com seu e-mail e senha.
+            <h4 className="text-sm font-extrabold text-white">
+              Sala do Casal Completa!
+            </h4>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Os dois perfis ({member1.name} e {member2.name}) já estão cadastrados nesta sala. Acesse com seu e-mail e senha na aba Entrar.
             </p>
             <button
               type="button"
@@ -175,39 +181,50 @@ export function AuthScreen({ members, onSuccess }: AuthScreenProps) {
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === 'register' && (
               <>
-                {/* Banner de Indicação de Perfil do Casal */}
-                <div className="p-3.5 rounded-2xl bg-[#2563EB]/15 border border-[#2563EB]/35 text-xs">
-                  {partnerAlreadyRegisteredName ? (
-                    <div className="flex items-center gap-2 text-slate-200">
-                      <Heart size={16} className="text-[#EC4899] shrink-0" />
-                      <span>
-                        Conectando ao espaço de{' '}
-                        <strong className="text-white">{partnerAlreadyRegisteredName}</strong>. Você será o 2º membro do casal!
-                      </span>
+                <div className="p-3.5 rounded-xl bg-[#1877F2]/12 border border-[#1877F2]/30 text-xs">
+                  {isMember1Registered ? (
+                    <div className="flex items-start gap-2.5 text-slate-200">
+                      <Heart size={16} className="text-[#D94332] shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-bold text-white">
+                          Entrando na Sala de {member1.name}
+                        </span>
+                        <p className="text-slate-300 mt-0.5">
+                          Informe seus dados e digite o <strong>Token da Sala</strong> que está com {member1.name}. Após cadastrar, {member1.name} aprovará sua entrada.
+                        </p>
+                      </div>
                     </div>
                   ) : (
-                    <div className="flex items-center gap-2 text-slate-200">
-                      <ShieldCheck size={16} className="text-[#10B981] shrink-0" />
-                      <span>
-                        Primeiro acesso! Você está cadastrando o <strong className="text-white">1º membro do casal</strong>.
-                      </span>
+                    <div className="flex items-start gap-2.5 text-slate-200">
+                      <ShieldCheck size={16} className="text-[#109868] shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-bold text-white">
+                          Criando Sala Financeira (1º Parceiro)
+                        </span>
+                        <p className="text-slate-300 mt-0.5">
+                          Você será o anfitrião da sala e receberá um <strong>Token de Convite</strong> para compartilhar com seu par.
+                        </p>
+                      </div>
                     </div>
                   )}
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-                    Seu Nome ou Apelido
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Seu Nome
                   </label>
                   <div className="relative">
-                    <User size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <User
+                      size={16}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                    />
                     <input
                       type="text"
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="Ex: Lucas, Mariana..."
-                      className="w-full liquid-input rounded-2xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-400"
+                      placeholder="Ex: Kayke, Mariana..."
+                      className="w-full mf-input rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-400"
                     />
                   </div>
                 </div>
@@ -215,28 +232,34 @@ export function AuthScreen({ members, onSuccess }: AuthScreenProps) {
             )}
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 E-mail
               </label>
               <div className="relative">
-                <Mail size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <Mail
+                  size={16}
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                />
                 <input
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="seuemail@exemplo.com"
-                  className="w-full liquid-input rounded-2xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-400"
+                  className="w-full mf-input rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-400"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Senha
               </label>
               <div className="relative">
-                <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <Lock
+                  size={16}
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                />
                 <input
                   type="password"
                   required
@@ -244,31 +267,70 @@ export function AuthScreen({ members, onSuccess }: AuthScreenProps) {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full liquid-input rounded-2xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-400"
+                  className="w-full mf-input rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-400"
                 />
               </div>
             </div>
 
+            {mode === 'register' && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  {isMember1Registered
+                    ? `Token da Sala (fornecido por ${member1.name})`
+                    : 'Token / Senha da Sua Sala (para convidar seu par)'}
+                </label>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <KeyRound
+                      size={16}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#1877F2]"
+                    />
+                    <input
+                      type="text"
+                      required
+                      value={customOrInputToken}
+                      onChange={(e) =>
+                        setCustomOrInputToken(e.target.value.toUpperCase())
+                      }
+                      placeholder="Ex: DUO-4829"
+                      className="w-full mf-input rounded-xl pl-10 pr-4 py-2.5 text-sm font-bold tracking-wider uppercase text-white placeholder-slate-400"
+                    />
+                  </div>
+                  {!isMember1Registered && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomOrInputToken(generateRoomToken())}
+                      title="Gerar outro código"
+                      className="p-2.5 rounded-xl mf-card-interactive text-slate-300 hover:text-white cursor-pointer"
+                    >
+                      <RefreshCw size={16} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 rounded-2xl btn-vivid-blue on-vivid text-sm font-bold flex items-center justify-center gap-2 cursor-pointer mt-2"
+              className="w-full py-3 rounded-xl btn-vivid-blue on-vivid text-sm font-bold flex items-center justify-center gap-2 cursor-pointer mt-2"
             >
               {loading
-                ? 'Processando...'
+                ? 'Validando...'
                 : mode === 'login'
-                ? 'Acessar DuoFin'
-                : 'Concluir Cadastro e Entrar'}
+                ? 'Entrar no Meu Perfil'
+                : isMember1Registered
+                ? 'Cadastrar e Solicitar Entrada na Sala'
+                : 'Criar Conta e Abrir Sala'}
               <ArrowRight size={16} />
             </button>
           </form>
         )}
 
-        {/* Rodapé informativo de segurança */}
         <div className="mt-6 pt-4 border-t border-white/10 text-center">
           <p className="text-[11px] text-slate-400 flex items-center justify-center gap-1.5">
-            <ShieldCheck size={14} className="text-[#10B981]" />
-            Acesso individual seguro para cada membro do casal
+            <ShieldCheck size={14} className="text-[#109868]" />
+            Autenticação estrita • Protegido por Token de Sala
           </p>
         </div>
       </div>

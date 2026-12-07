@@ -3,25 +3,36 @@ import {
   Budget,
   BudgetScopeType,
   GlobalViewFilter,
+  PersonRole,
   Transaction,
   WorkspaceData,
 } from '../types/finance';
 import {
   formatCurrency,
   formatDateBR,
+  formatMonthLabel,
   getEffectiveTransactionAmount,
 } from '../lib/financeUtils';
 import { DynamicIcon } from '../lib/icons';
-import { LiquidModal } from './ui/LiquidModal';
-import { LiquidSelect } from './ui/LiquidSelect';
+import { AppModal } from './ui/AppModal';
+import { AppSelect } from './ui/AppSelect';
 import { CurrencyInput } from './ui/CurrencyInput';
 import { IconAndColorPicker } from './ui/IconAndColorPicker';
-import { Plus, Edit3, Trash2, Flame, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import {
+  Plus,
+  Edit3,
+  Trash2,
+  Flame,
+  AlertTriangle,
+  CheckCircle2,
+  PieChart,
+} from 'lucide-react';
 
 interface BudgetsViewProps {
   workspace: WorkspaceData;
   selectedMonth: string;
   dateFilterMode: 'dueDate' | 'registrationDate';
+  sessionRole?: PersonRole;
   onSaveBudget: (bgt: Budget, isEdit: boolean) => void;
   onDeleteBudget: (budgetId: string) => void;
   onEditTx: (tx: Transaction) => void;
@@ -31,10 +42,14 @@ export function BudgetsView({
   workspace,
   selectedMonth,
   dateFilterMode,
+  sessionRole = 'me',
   onSaveBudget,
   onDeleteBudget,
   onEditTx,
 }: BudgetsViewProps) {
+  const myMember =
+    workspace.members.find((m) => m.role === sessionRole) || workspace.members[0];
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingBudget, setEditingBudget] = useState<Budget | null>(null);
   const [name, setName] = useState('');
@@ -68,7 +83,7 @@ export function BudgetsView({
     setScopeType(bgt.scopeType);
     setTargetId(bgt.targetId);
     setMonthlyLimit(bgt.monthlyLimit);
-    setOwnerFilter(bgt.ownerFilter);
+    setOwnerFilter(bgt.ownerFilter === 'all' ? 'all' : sessionRole);
     setAlertPercent(bgt.alertPercent);
     setIcon(bgt.icon);
     setColor(bgt.color);
@@ -78,13 +93,14 @@ export function BudgetsView({
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (monthlyLimit <= 0) return;
+    const safeFilter: GlobalViewFilter = ownerFilter === 'all' ? 'all' : sessionRole;
     const obj: Budget = {
       id: editingBudget ? editingBudget.id : `bgt-${Date.now()}`,
       name: name.trim() || 'Orçamento Mensal',
       scopeType,
       targetId,
       monthlyLimit,
-      ownerFilter,
+      ownerFilter: safeFilter,
       alertPercent,
       icon,
       color,
@@ -92,6 +108,10 @@ export function BudgetsView({
     onSaveBudget(obj, Boolean(editingBudget));
     setIsModalOpen(false);
   };
+
+  const allowedCards = workspace.cards.filter(
+    (c) => c.owner === 'both' || c.owner === sessionRole
+  );
 
   const targetOptions =
     scopeType === 'category'
@@ -110,7 +130,7 @@ export function BudgetsView({
           icon: 'Tag',
           color: t.color,
         }))
-      : workspace.cards.map((card) => ({
+      : allowedCards.map((card) => ({
           value: card.id,
           label: card.name,
           icon: card.icon,
@@ -118,243 +138,271 @@ export function BudgetsView({
         }));
 
   return (
-    <div className="space-y-6">
-      <div className="liquid-glass rounded-3xl p-5 flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-4 pb-20">
+      {/* Header Solid Card */}
+      <div className="mf-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-extrabold text-white">
-            Orçamentos Mensais (Teto de Gastos)
+          <h2 className="text-base sm:text-lg font-extrabold text-white">
+            Orçamentos mensais
           </h2>
-          <p className="text-xs text-slate-300">
-            Atrele limites mensais a Categorias, Subcategorias, Tags ou Cartões de Crédito e acompanhe as despesas atreladas
+          <p className="text-xs text-slate-400">
+            Defina tetos de gastos por categoria, tag ou cartão em {formatMonthLabel(selectedMonth)}
           </p>
         </div>
 
         <button
           type="button"
           onClick={openCreate}
-          className="px-4 py-2.5 rounded-2xl btn-vivid-blue text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
+          className="px-4 py-2.5 rounded-xl btn-vivid-blue text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer"
         >
           <Plus size={15} />
-          Novo Orçamento
+          Novo orçamento
         </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {workspace.budgets.map((bgt) => {
-          const linkedTransactions = workspace.transactions.filter((tx) => {
-            if (tx.type !== 'expense') return false;
-            const refMonth =
-              tx.paymentMethod === 'credit_card' && tx.invoiceMonth && dateFilterMode === 'dueDate'
-                ? tx.invoiceMonth
-                : (dateFilterMode === 'dueDate' ? tx.dueDate : tx.registrationDate).slice(0, 7);
+      {/* Empty State */}
+      {workspace.budgets.length === 0 ? (
+        <div className="mf-card p-10 text-center space-y-3">
+          <div className="w-14 h-14 rounded-full bg-[#1877F2]/15 text-[#1877F2] flex items-center justify-center mx-auto">
+            <PieChart size={26} />
+          </div>
+          <h3 className="text-base font-extrabold text-white">
+            Nenhum orçamento definido
+          </h3>
+          <p className="text-xs text-slate-400 max-w-md mx-auto">
+            Crie tetos de gastos para categorias (como Alimentação ou Lazer) e receba alertas antes de estourar o planejado do mês.
+          </p>
+          <button
+            type="button"
+            onClick={openCreate}
+            className="px-5 py-2.5 rounded-xl btn-vivid-blue text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus size={15} />
+            Criar primeiro orçamento
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {workspace.budgets.map((bgt) => {
+            const linkedTransactions = workspace.transactions.filter((tx) => {
+              if (tx.type !== 'expense') return false;
+              // Padrão Minhas Finanças: compras no cartão abatem imediatamente do teto
+              // da categoria no mês da compra (preventivo), enquanto orçamentos de cartão acompanham a fatura
+              const purchaseMonth = (tx.purchaseDate || tx.registrationDate).slice(0, 7);
+              const invoiceMonthRef = tx.invoiceMonth || tx.dueDate.slice(0, 7);
+              const refMonth =
+                bgt.scopeType === 'card'
+                  ? invoiceMonthRef
+                  : purchaseMonth;
 
-            if (refMonth !== selectedMonth) return false;
-            if (bgt.scopeType === 'category') {
-              return tx.categoryId === bgt.targetId || tx.subcategoryId === bgt.targetId;
-            }
-            if (bgt.scopeType === 'tag') {
-              return tx.tags.includes(bgt.targetId);
-            }
-            if (bgt.scopeType === 'card') {
-              return tx.cardId === bgt.targetId;
-            }
-            return false;
-          });
+              if (refMonth !== selectedMonth) return false;
+              if (bgt.scopeType === 'category') {
+                return (
+                  tx.categoryId === bgt.targetId || tx.subcategoryId === bgt.targetId
+                );
+              }
+              if (bgt.scopeType === 'tag') {
+                return tx.tags.includes(bgt.targetId);
+              }
+              if (bgt.scopeType === 'card') {
+                return tx.cardId === bgt.targetId;
+              }
+              return false;
+            });
 
-          const totalSpent = linkedTransactions.reduce(
-            (acc, tx) => acc + getEffectiveTransactionAmount(tx, bgt.ownerFilter),
-            0
-          );
+            const totalSpent = linkedTransactions.reduce(
+              (acc, tx) => acc + getEffectiveTransactionAmount(tx, bgt.ownerFilter),
+              0
+            );
 
-          const pct =
-            bgt.monthlyLimit > 0 ? Math.round((totalSpent / bgt.monthlyLimit) * 100) : 0;
-          const remaining = Math.max(0, bgt.monthlyLimit - totalSpent);
-          const isOver = pct >= 100;
-          const isWarn = pct >= bgt.alertPercent && !isOver;
-          const isExpanded = expandedBudgetId === bgt.id;
+            const pct =
+              bgt.monthlyLimit > 0
+                ? Math.round((totalSpent / bgt.monthlyLimit) * 100)
+                : 0;
+            const remaining = Math.max(0, bgt.monthlyLimit - totalSpent);
+            const isOver = pct >= 100;
+            const isWarn = pct >= bgt.alertPercent && !isOver;
+            const isExpanded = expandedBudgetId === bgt.id;
 
-          return (
-            <div
-              key={bgt.id}
-              className="liquid-glass rounded-3xl p-6 space-y-4"
-            >
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-3">
-                  <span
-                    className="w-11 h-11 rounded-2xl flex items-center justify-center"
-                    style={{
-                      backgroundColor: `${bgt.color}22`,
-                      color: bgt.color,
-                      border: `1px solid ${bgt.color}60`,
-                    }}
-                  >
-                    <DynamicIcon name={bgt.icon} size={20} />
-                  </span>
-                  <div>
-                    <div className="text-base font-extrabold text-white">{bgt.name}</div>
-                    <div className="text-xs text-slate-400">
-                      Escopo:{' '}
-                      {bgt.scopeType === 'category'
-                        ? 'Categoria'
-                        : bgt.scopeType === 'tag'
-                        ? 'Tag'
-                        : 'Cartão'}{' '}
-                      • Alerta em {bgt.alertPercent}%
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => openEdit(bgt)}
-                    className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 hover:text-white cursor-pointer"
-                    title="Editar Orçamento"
-                  >
-                    <Edit3 size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteBudget(bgt.id)}
-                    className="p-2 rounded-xl bg-white/10 hover:bg-[#F43F5E]/25 text-rose-300 hover:text-[#F43F5E] cursor-pointer"
-                    title="Excluir Orçamento"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Valores e Barra Sólida */}
-              <div className="p-4 rounded-2xl bg-black/30 border border-white/10 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="text-[10px] font-bold uppercase text-slate-400">
-                      Gasto Acumulado no Mês
-                    </div>
-                    <div className="text-xl font-extrabold text-white">
-                      {formatCurrency(totalSpent)}{' '}
-                      <span className="text-xs font-normal text-slate-400">
-                        de {formatCurrency(bgt.monthlyLimit)}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="text-right">
+            return (
+              <div key={bgt.id} className="mf-card p-5 space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-3 min-w-0">
                     <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-extrabold ${
-                        isOver
-                          ? 'bg-[#F43F5E]/20 text-[#F43F5E] border border-[#F43F5E]'
-                          : isWarn
-                          ? 'bg-[#F59E0B]/20 text-[#F59E0B] border border-[#F59E0B]'
-                          : 'bg-[#10B981]/20 text-[#10B981] border border-[#10B981]'
-                      }`}
+                      className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm"
+                      style={{ backgroundColor: bgt.color }}
                     >
-                      {isOver ? (
-                        <AlertTriangle size={13} />
-                      ) : isWarn ? (
-                        <Flame size={13} />
-                      ) : (
-                        <CheckCircle2 size={13} />
-                      )}
-                      {pct}%
+                      <DynamicIcon name={bgt.icon} size={18} />
                     </span>
-                    <div className="text-[11px] text-slate-300 mt-1">
-                      {isOver
-                        ? `Estourou ${formatCurrency(totalSpent - bgt.monthlyLimit)}`
-                        : `Restam ${formatCurrency(remaining)}`}
+                    <div className="min-w-0">
+                      <div className="text-sm font-extrabold text-white truncate">
+                        {bgt.name}
+                      </div>
+                      <div className="text-[11px] text-slate-400 truncate">
+                        {bgt.scopeType === 'category'
+                          ? 'Categoria'
+                          : bgt.scopeType === 'tag'
+                          ? 'Tag'
+                          : 'Cartão'}{' '}
+                        • Alerta em {bgt.alertPercent}%
+                      </div>
                     </div>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(bgt)}
+                      className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white cursor-pointer"
+                      title="Editar Orçamento"
+                    >
+                      <Edit3 size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteBudget(bgt.id)}
+                      className="p-1.5 rounded-lg bg-white/5 hover:bg-[#D94332]/20 text-slate-300 hover:text-[#D94332] cursor-pointer"
+                      title="Excluir Orçamento"
+                    >
+                      <Trash2 size={13} />
+                    </button>
                   </div>
                 </div>
 
-                <div className="w-full h-2.5 rounded-full progress-track overflow-hidden">
-                  <div
-                    className="h-full rounded-full transition-all duration-300"
-                    style={{
-                      width: `${Math.min(100, pct)}%`,
-                      backgroundColor: isOver
-                        ? '#F43F5E'
-                        : isWarn
-                        ? '#F59E0B'
-                        : '#10B981',
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* Botão Ver Despesas Atreladas */}
-              <div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setExpandedBudgetId(isExpanded ? null : bgt.id)
-                  }
-                  className="text-xs font-bold text-[#60A5FA] hover:underline cursor-pointer"
-                >
-                  {isExpanded
-                    ? 'Ocultar despesas atreladas'
-                    : `Ver ${linkedTransactions.length} despesa(s) atrelada(s) a este orçamento`}
-                </button>
-
-                {isExpanded && (
-                  <div className="mt-3 space-y-2 max-h-48 overflow-y-auto p-2.5 rounded-2xl bg-black/35 border border-white/10">
-                    {linkedTransactions.length === 0 ? (
-                      <div className="text-xs text-slate-400 text-center py-3">
-                        Nenhuma despesa atrelada neste mês.
+                {/* Valores e Barra Sólida */}
+                <div className="p-3.5 rounded-xl bg-black/20 border border-white/10 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-slate-400">
+                        Utilizado no mês
                       </div>
-                    ) : (
-                      linkedTransactions.map((tx) => (
-                        <div
-                          key={tx.id}
-                          onClick={() => onEditTx(tx)}
-                          className="flex items-center justify-between p-2 rounded-xl hover:bg-white/10 cursor-pointer text-xs"
-                        >
-                          <div>
-                            <div className="font-bold text-white">{tx.description}</div>
-                            <div className="text-[10px] text-slate-400">
-                              Venc: {formatDateBR(tx.dueDate)}
+                      <div className="text-base sm:text-lg font-extrabold text-white">
+                        {formatCurrency(totalSpent)}{' '}
+                        <span className="text-xs font-normal text-slate-400">
+                          de {formatCurrency(bgt.monthlyLimit)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="text-right">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-extrabold ${
+                          isOver
+                            ? 'bg-[#D94332]/20 text-[#D94332]'
+                            : isWarn
+                            ? 'bg-[#F0B400]/20 text-[#F0B400]'
+                            : 'bg-[#109868]/20 text-[#109868]'
+                        }`}
+                      >
+                        {isOver ? (
+                          <AlertTriangle size={12} />
+                        ) : isWarn ? (
+                          <Flame size={12} />
+                        ) : (
+                          <CheckCircle2 size={12} />
+                        )}
+                        {pct}%
+                      </span>
+                      <div className="text-[11px] text-slate-400 mt-0.5">
+                        {isOver
+                          ? `Excedeu ${formatCurrency(totalSpent - bgt.monthlyLimit)}`
+                          : `Disponível ${formatCurrency(remaining)}`}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="w-full h-2 rounded-full progress-track overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${Math.min(100, pct)}%`,
+                        backgroundColor: isOver
+                          ? '#D94332'
+                          : isWarn
+                          ? '#F0B400'
+                          : '#109868',
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Botão Ver Despesas Atreladas */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedBudgetId(isExpanded ? null : bgt.id)
+                    }
+                    className="text-xs font-bold text-[#1877F2] hover:underline cursor-pointer"
+                  >
+                    {isExpanded
+                      ? 'Ocultar lançamentos'
+                      : `Ver ${linkedTransactions.length} despesa(s) neste orçamento`}
+                  </button>
+
+                  {isExpanded && (
+                    <div className="mt-2.5 space-y-1.5 max-h-48 overflow-y-auto p-2.5 rounded-xl bg-black/25 border border-white/10">
+                      {linkedTransactions.length === 0 ? (
+                        <div className="text-xs text-slate-400 text-center py-3">
+                          Nenhuma despesa atrelada neste mês.
+                        </div>
+                      ) : (
+                        linkedTransactions.map((tx) => (
+                          <div
+                            key={tx.id}
+                            onClick={() => onEditTx(tx)}
+                            className="flex items-center justify-between p-2 rounded-lg hover:bg-white/10 cursor-pointer text-xs gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-bold text-white truncate">
+                                {tx.description}
+                              </div>
+                              <div className="text-[10px] text-slate-400">
+                                {formatDateBR(tx.dueDate)}
+                              </div>
+                            </div>
+                            <div className="font-extrabold text-[#D94332] whitespace-nowrap">
+                              {formatCurrency(
+                                getEffectiveTransactionAmount(tx, bgt.ownerFilter)
+                              )}
                             </div>
                           </div>
-                          <div className="font-extrabold text-[#F43F5E]">
-                            {formatCurrency(
-                              getEffectiveTransactionAmount(tx, bgt.ownerFilter)
-                            )}
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                )}
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Modal Criar / Editar Orçamento */}
-      <LiquidModal
+      <AppModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title={editingBudget ? 'Editar Orçamento Mensal' : 'Novo Orçamento Mensal'}
+        title={editingBudget ? 'Editar orçamento mensal' : 'Novo orçamento mensal'}
         headerColor={color}
       >
         <form onSubmit={handleSave} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-                Nome do Orçamento
+                Nome do orçamento
               </label>
               <input
                 type="text"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Ex: Teto Alimentação, Lazer do Casal..."
-                className="w-full liquid-input rounded-2xl px-4 py-2.5 text-sm text-white"
+                placeholder="Ex: Alimentação, Lazer do Casal..."
+                className="w-full mf-input rounded-xl px-4 py-2.5 text-sm text-white"
               />
             </div>
 
             <CurrencyInput
-              label="Limite Mensal (R$)"
+              label="Limite mensal (R$)"
               value={monthlyLimit}
               onChange={setMonthlyLimit}
               required
@@ -362,8 +410,8 @@ export function BudgetsView({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <LiquidSelect
-              label="Atrelar Gastos Por:"
+            <AppSelect
+              label="Monitorar gastos por:"
               value={scopeType}
               onChange={(v) => {
                 const nextScope = v as BudgetScopeType;
@@ -373,7 +421,7 @@ export function BudgetsView({
                 } else if (nextScope === 'tag') {
                   setTargetId(workspace.tags[0]?.id || '');
                 } else {
-                  setTargetId(workspace.cards[0]?.id || '');
+                  setTargetId(allowedCards[0]?.id || '');
                 }
               }}
               options={[
@@ -383,8 +431,8 @@ export function BudgetsView({
               ]}
             />
 
-            <LiquidSelect
-              label="Qual Item Monitorar?"
+            <AppSelect
+              label="Item monitorado"
               value={targetId}
               onChange={setTargetId}
               searchable
@@ -393,20 +441,25 @@ export function BudgetsView({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <LiquidSelect
-              label="Considerar Gastos de Quem?"
+            {/* REGRA ESTRITA: Apenas Casal ou Minha Parte */}
+            <AppSelect
+              label="Escopo do orçamento"
               value={ownerFilter}
               onChange={(v) => setOwnerFilter(v as GlobalViewFilter)}
               options={[
-                { value: 'all', label: 'Todo o Casal (Consolidado)', icon: 'Users', color: '#2563EB' },
-                { value: 'me', label: 'Apenas Minha Parte', icon: 'User', color: '#3B82F6' },
-                { value: 'partner', label: 'Apenas Parte Dela', icon: 'User', color: '#EC4899' },
+                { value: 'all', label: 'Para o Casal (Consolidado)', icon: 'Users', color: '#1877F2' },
+                {
+                  value: sessionRole,
+                  label: `Para Mim (${myMember.name})`,
+                  icon: 'User',
+                  color: myMember.avatarColor,
+                },
               ]}
             />
 
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-                Alerta Visual ao Atingir (%): {alertPercent}%
+                Alerta ao atingir: {alertPercent}%
               </label>
               <input
                 type="range"
@@ -415,7 +468,7 @@ export function BudgetsView({
                 step={5}
                 value={alertPercent}
                 onChange={(e) => setAlertPercent(Number(e.target.value))}
-                className="w-full accent-[#F59E0B] mt-2 cursor-pointer"
+                className="w-full accent-[#F0B400] mt-2 cursor-pointer"
               />
             </div>
           </div>
@@ -431,19 +484,19 @@ export function BudgetsView({
             <button
               type="button"
               onClick={() => setIsModalOpen(false)}
-              className="px-4 py-2.5 rounded-2xl liquid-glass-interactive text-xs font-bold text-slate-300 cursor-pointer"
+              className="px-4 py-2.5 rounded-xl mf-card-interactive text-xs font-bold text-slate-300 cursor-pointer"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="px-5 py-2.5 rounded-2xl btn-vivid-blue text-xs font-bold text-white cursor-pointer"
+              className="px-5 py-2.5 rounded-xl btn-vivid-blue text-xs font-bold text-white cursor-pointer"
             >
-              Salvar Orçamento
+              Salvar orçamento
             </button>
           </div>
         </form>
-      </LiquidModal>
+      </AppModal>
     </div>
   );
 }
