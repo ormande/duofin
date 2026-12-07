@@ -1177,13 +1177,13 @@ export function TransactionModal({
 
           {/* ============ COLUNA DIREITA ============ */}
           <div>
-            {/* Para quem é o lançamento: apenas "Para mim" ou "Casal" */}
+            {/* Os lançamentos pertencem à conta individual. */}
             {type !== 'transfer' && (
               <div className={`py-3 ${rowBorder}`}>
                 <div className="flex items-center gap-3 mb-2.5">
                   <Users size={18} className="text-slate-400 shrink-0" />
                   <span className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                    Lançamento para
+                    Lançamento individual
                   </span>
                 </div>
                 <div className="pl-8">
@@ -1198,16 +1198,6 @@ export function TransactionModal({
                     >
                       <User size={13} />
                       <span className="truncate max-w-[110px]">{currentMember.name}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setResponsibility('split')}
-                      className={typePill(
-                        responsibility === 'split',
-                        'bg-[#1877F2] text-white shadow-sm'
-                      )}
-                    >
-                      <Users size={13} /> Casal
                     </button>
                   </div>
 
