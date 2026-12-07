@@ -265,6 +265,21 @@ export function DashboardView({
   const categoryChartData = Object.values(categoryTotalsMap).sort(
     (a, b) => b.amount - a.amount
   );
+  const totalCategorizedExpense = categoryChartData.reduce((sum, item) => sum + item.amount, 0);
+  const categoryPercentages = categoryChartData.map((item) =>
+    totalCategorizedExpense > 0 ? Math.floor((item.amount / totalCategorizedExpense) * 100) : 0
+  );
+  const percentageRemainder = 100 - categoryPercentages.reduce((sum, pct) => sum + pct, 0);
+  categoryChartData
+    .map((item, index) => ({
+      index,
+      remainder: totalCategorizedExpense > 0
+        ? (item.amount / totalCategorizedExpense) * 100 - categoryPercentages[index]
+        : 0,
+    }))
+    .sort((a, b) => b.remainder - a.remainder)
+    .slice(0, percentageRemainder)
+    .forEach(({ index }) => { categoryPercentages[index] += 1; });
 
   // Fluxo de Caixa (Últimos 6 meses)
   const baseMonthDate = parseISO(`${selectedMonth}-01`);
@@ -592,7 +607,7 @@ export function DashboardView({
         </div>
 
         {/* Card Cartões de Crédito */}
-        <div className="lg:col-span-6 mf-card rounded-2xl p-5 flex flex-col justify-between">
+        <div className="lg:col-span-6 mf-card rounded-2xl p-5 flex flex-col">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Cartões de crédito</h3>
             <button
@@ -706,7 +721,7 @@ export function DashboardView({
                               stats.usagePercent > 85 ? '#D94332' : '#1877F2',
                           }}
                         />
-                        <span className={`absolute right-2 text-[9px] font-extrabold ${stats.usagePercent >= 100 ? 'text-white' : 'text-slate-700 dark:text-slate-200'}`}>
+                        <span className={`absolute right-2 text-[9px] font-extrabold ${stats.usagePercent >= 100 ? 'progress-value-on-fill' : 'text-slate-700 dark:text-slate-200'}`}>
                           {Math.round(stats.usagePercent)}%
                         </span>
                       </div>
@@ -794,18 +809,15 @@ export function DashboardView({
                 </ResponsiveContainer>
                 <div className="absolute inset-0 z-0 flex flex-col items-center justify-center pointer-events-none">
                   <span className="text-xs font-extrabold text-slate-900 dark:text-white">
-                    {displayMoney(totalMonthExpense)}
+                    {displayMoney(totalCategorizedExpense)}
                   </span>
-                  <span className="text-[10px] text-slate-400">Total</span>
+                  <span className="text-[10px] text-slate-400">Bruto</span>
                 </div>
               </div>
 
               <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
-                {categoryChartData.map((item) => {
-                  const pct =
-                    totalMonthExpense > 0
-                      ? Math.round((item.amount / totalMonthExpense) * 100)
-                      : 0;
+                {categoryChartData.map((item, index) => {
+                  const pct = categoryPercentages[index];
                   return (
                     <div
                       key={item.id}

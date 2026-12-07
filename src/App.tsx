@@ -301,6 +301,7 @@ export function App() {
     const ok = await saveWorkspaceToCloudAndLocal(nextData);
     setCloudConnected(ok);
     if (!ok) setToast({ message: 'Salvo neste navegador, mas a sincronização falhou.', type: 'warning' });
+    return ok;
   }, []);
 
   const handleLoginSuccess = (
@@ -1901,6 +1902,17 @@ export function App() {
               <SettingsView
                 cloudConnected={cloudConnected}
                 workspace={workspace}
+                userName={meMember.name}
+                onSaveName={async (name) => {
+                  const { error } = await supabase.auth.updateUser({ data: { name } });
+                  if (error) throw error;
+                  const synchronized = await persistWorkspace({
+                    ...workspace,
+                    members: [{ ...meMember, name, role: 'me' }],
+                  });
+                  setSession((current) => current ? { ...current, name } : current);
+                  if (!synchronized) throw new Error('Nome salvo neste navegador, mas a sincronização falhou. Tente novamente.');
+                }}
                 onImport={async (file) => {
                   const restored = await importLegacyBackup(file);
                   setWorkspace(restored);

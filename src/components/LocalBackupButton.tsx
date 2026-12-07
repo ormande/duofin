@@ -23,7 +23,7 @@ export function LocalBackupButton({ workspace }: { workspace: WorkspaceData }) {
     <button
       type="button"
       onClick={downloadBackup}
-      className="inline-flex items-center justify-center rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-emerald-500"
+      className="settings-action-button btn-vivid-emerald inline-flex items-center justify-center px-5 py-2.5 text-sm font-bold"
       title="Baixa seus dados financeiros em JSON, sem senhas."
     >
       Exportar backup completo

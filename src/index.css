@@ -271,6 +271,18 @@ input[type="number"] {
   background-color: var(--bg-track);
 }
 
+/* O tema claro não deve escurecer textos sobre preenchimentos sólidos. */
+.progress-value-on-fill,
+html.light .progress-value-on-fill,
+html.light .settings-action-button {
+  color: #FFFFFF !important;
+}
+
+.settings-action-button {
+  min-height: 44px;
+  border-radius: 9999px !important;
+}
+
 /* Botões Sólidos Semânticos (Minhas Finanças) */
 .btn-vivid-blue {
   background-color: #1877F2 !important;
