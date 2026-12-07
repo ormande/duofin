@@ -29,6 +29,7 @@ import {
 } from '../lib/financeUtils';
 import { DynamicIcon } from '../lib/icons';
 import { AppModal } from './ui/AppModal';
+import { UsageBar } from './ui/UsageBar';
 import {
   CreditCard as CardIcon,
   Landmark,
@@ -310,16 +311,28 @@ export function DashboardView({
 
   const hasFlowData = barChartData.some((d) => d.Receitas > 0 || d.Despesas > 0);
 
-  // Últimas transações e Pendentes
-  const sortedMonthTx = [...monthTransactions].sort((a, b) =>
+  // Últimas transações mostram lançamentos individuais, inclusive os do cartão.
+  const recentTx = workspace.transactions.filter((tx) => doesTransactionMatchView(tx, viewFilter)).sort((a, b) =>
     (b.paymentMethod === 'credit_card' ? b.purchaseDate || b.registrationDate : b.dueDate)
       .localeCompare(a.paymentMethod === 'credit_card' ? a.purchaseDate || a.registrationDate : a.dueDate)
   );
-  const recentTx = sortedMonthTx;
-  const pendingTx = dueMonthTransactions
-    .filter((t) => t.status === 'pending')
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
-    .slice();
+  const pendingItems = [
+    ...dueMonthTransactions
+      .filter((tx) => tx.status === 'pending' && tx.paymentMethod !== 'credit_card')
+      .map((tx) => ({ kind: 'transaction' as const, tx, dueDate: tx.dueDate })),
+    ...cardsOverview.cardsStats
+      .filter(({ stats }) => stats.monthInvoiceRemaining > 0 && !stats.isPaid)
+      .map(({ card, stats }) => ({ kind: 'invoice' as const, card, stats, dueDate: stats.dueDateStr })),
+  ].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
+  const displayTransactionAmount = (tx: Transaction) => {
+    const effectiveAmount = getEffectiveTransactionAmount(tx, viewFilter);
+    const signedAmount = tx.type === 'expense' ? -effectiveAmount : effectiveAmount;
+    return {
+      positive: signedAmount >= 0,
+      label: `${signedAmount < 0 ? '-' : '+'}${displayMoney(Math.abs(signedAmount))}`,
+    };
+  };
 
   return (
     <div className="space-y-5 animate-screen-slide">
@@ -712,19 +725,8 @@ export function DashboardView({
 
                     {/* Barra de Uso do Limite com % */}
                     <div className="space-y-1">
-                      <div className="w-full h-3.5 rounded-full progress-track overflow-hidden relative flex items-center">
-                        <div
-                          className="h-full rounded-full transition-all"
-                          style={{
-                            width: `${stats.usagePercent}%`,
-                            backgroundColor:
-                              stats.usagePercent > 85 ? '#D94332' : '#1877F2',
-                          }}
-                        />
-                        <span className={`absolute right-2 text-[9px] font-extrabold ${stats.usagePercent >= 100 ? 'progress-value-on-fill' : 'text-slate-700 dark:text-slate-200'}`}>
-                          {Math.round(stats.usagePercent)}%
-                        </span>
-                      </div>
+                      <UsageBar variant="dashboard" percent={stats.usagePercent}
+                        color={stats.usagePercent > 85 ? '#D94332' : '#1877F2'} />
                       <div className="flex justify-between text-[11px] text-slate-400">
                         <span>Limite: {displayMoney(stats.totalLimit)}</span>
                         <span>
@@ -972,19 +974,51 @@ export function DashboardView({
               Transações pendentes
             </h3>
             <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-500">
-              {pendingTx.length}
+              {pendingItems.length}
             </span>
           </div>
 
-          {pendingTx.length === 0 ? (
+          {pendingItems.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-400">
               Nenhuma conta pendente neste mês!
             </div>
           ) : (
             <div className="divide-y divide-slate-200 dark:divide-white/10 max-h-[344px] overflow-y-auto pr-1">
-              {pendingTx.map((tx) => {
+              {pendingItems.map((item) => {
+                if (item.kind === 'invoice') {
+                  return (
+                    <div key={`invoice-${item.card.id}`} className="h-[68px] shrink-0 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <button type="button" onClick={() => onNavigateTab('cards')}
+                          title={`Ver fatura de ${item.card.name}`}
+                          className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 on-vivid cursor-pointer"
+                          style={{ backgroundColor: item.card.color }}>
+                          <CardIcon size={16} />
+                        </button>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs sm:text-sm font-bold text-slate-800 dark:text-white truncate">
+                            Fatura {item.card.name}
+                          </div>
+                          <div className="text-[11px] text-slate-400 truncate">
+                            Vence dia {item.dueDate.slice(8, 10)}/{item.dueDate.slice(5, 7)}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-xs sm:text-sm font-extrabold whitespace-nowrap text-[#D94332]">
+                          -{displayMoney(item.stats.monthInvoiceRemaining)}
+                        </div>
+                        <button type="button" onClick={() => onNavigateTab('cards')}
+                          className="text-[10px] font-bold text-[#1877F2] dark:text-[#60A5FA] hover:underline cursor-pointer">
+                          Ver fatura
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+                const tx = item.tx;
                 const cat = workspace.categories.find((c) => c.id === tx.categoryId);
-                const val = getEffectiveTransactionAmount(tx, viewFilter);
+                const amount = displayTransactionAmount(tx);
                 return (
                   <div
                     key={tx.id}
@@ -1013,11 +1047,10 @@ export function DashboardView({
                     <div className="text-right shrink-0">
                       <div
                         className={`text-xs sm:text-sm font-extrabold whitespace-nowrap ${
-                          tx.type === 'income' ? 'text-[#109868]' : 'text-[#D94332]'
+                          amount.positive ? 'text-[#109868]' : 'text-[#D94332]'
                         }`}
                       >
-                        {tx.type === 'expense' ? '-' : '+'}
-                        {displayMoney(val)}
+                        {amount.label}
                       </div>
                       <button
                         type="button"
@@ -1068,7 +1101,7 @@ export function DashboardView({
                 const cat = workspace.categories.find((c) => c.id === tx.categoryId);
                 const acc = workspace.accounts.find((a) => a.id === tx.accountId);
                 const card = workspace.cards.find((c) => c.id === tx.cardId);
-                const val = getEffectiveTransactionAmount(tx, viewFilter);
+                const amount = displayTransactionAmount(tx);
 
                 return (
                   <div
@@ -1103,15 +1136,12 @@ export function DashboardView({
                       <div className="text-right">
                         <div
                           className={`text-xs sm:text-sm font-extrabold whitespace-nowrap ${
-                            tx.type === 'income'
-                              ? 'text-[#109868]'
-                              : tx.type === 'expense'
-                              ? 'text-[#D94332]'
-                              : 'text-[#1877F2]'
+                            tx.type === 'transfer'
+                              ? 'text-[#1877F2]'
+                              : amount.positive ? 'text-[#109868]' : 'text-[#D94332]'
                           }`}
                         >
-                          {tx.type === 'expense' ? '-' : '+'}
-                          {displayMoney(val)}
+                          {amount.label}
                         </div>
                         <div className="text-[11px] text-slate-400 flex items-center justify-end gap-1">
                           <span>

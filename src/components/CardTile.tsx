@@ -20,6 +20,7 @@ import {
 import { CreditCard } from '../types/finance';
 import { computeInvoiceDueDateFromMonth, formatCurrency } from '../lib/financeUtils';
 import { CardBrandLogo } from './ui/CardBrandLogo';
+import { UsageBar } from './ui/UsageBar';
 
 export interface CardStats {
   totalLimit: number;
@@ -301,18 +302,8 @@ export function CardTile({
       </div>
 
       {/* Barra de uso */}
-      <div className="mt-3 relative h-5 rounded-full bg-slate-100 dark:bg-white/10 overflow-hidden">
-        <div
-          className="absolute inset-y-0 left-0 rounded-full transition-all duration-300"
-          style={{
-            width: `${Math.max(stats.usagePercent, stats.usagePercent > 0 ? 3 : 0)}%`,
-            backgroundColor: stats.usagePercent > 85 ? '#D94332' : card.color,
-          }}
-        />
-        <span className={`absolute right-3 inset-y-0 flex items-center text-[11px] font-medium ${stats.usagePercent >= 100 ? 'progress-value-on-fill' : 'text-slate-500 dark:text-slate-300'}`}>
-          {Math.round(stats.usagePercent)}%
-        </span>
-      </div>
+      <UsageBar variant="card" percent={stats.usagePercent}
+        color={stats.usagePercent > 85 ? '#D94332' : card.color} />
 
       {/* Conta / Fechamento / Vencimento */}
       <div className="mt-4 pt-4 border-t border-dashed border-slate-200 dark:border-white/15 grid grid-cols-3 text-sm">
