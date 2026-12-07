@@ -117,7 +117,7 @@ export function AccountsView({
   const myMember =
     workspace.members.find((m) => m.role === sessionRole) || workspace.members[0];
   const partnerMember =
-    workspace.members.find((m) => m.role !== sessionRole) || workspace.members[1];
+    workspace.members.find((m) => m.role !== sessionRole) || myMember;
 
   // Tab: 'active' | 'archived'
   const [activeTab, setActiveTab] = useState<'active' | 'archived'>('active');

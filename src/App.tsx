@@ -25,6 +25,8 @@ import {
   AppUserSession,
   loadWorkspaceFromCloudOrLocal,
   saveWorkspaceToCloudAndLocal,
+  importLegacyBackup,
+  sessionFromUser,
   supabase,
 } from './lib/supabase';
 import { getInitialSeedData } from './lib/seedData';
@@ -108,19 +110,12 @@ import {
   Pencil,
 } from 'lucide-react';
 
-const SESSION_STORAGE_KEY = 'financas_pro_casal_active_session';
 const THEME_STORAGE_KEY = 'financas_pro_casal_theme';
 const SIDEBAR_COLLAPSED_KEY = 'duofin_sidebar_collapsed';
 
 export function App() {
-  const [session, setSession] = useState<AppUserSession | null>(() => {
-    try {
-      const raw = localStorage.getItem(SESSION_STORAGE_KEY);
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [session, setSession] = useState<AppUserSession | null>(null);
+  const [authReady, setAuthReady] = useState(false);
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     try {
@@ -288,13 +283,26 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    syncFromCloud();
-  }, [syncFromCloud]);
+    supabase.auth.getUser().then(({ data }) => {
+      setSession(data.user ? sessionFromUser(data.user) : null);
+      setAuthReady(true);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession?.user ? sessionFromUser(nextSession.user) : null);
+    });
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (session) syncFromCloud();
+    else setWorkspace(getInitialSeedData());
+  }, [session?.id, syncFromCloud]);
 
   const persistWorkspace = useCallback(async (nextData: WorkspaceData) => {
     setWorkspace(nextData);
     const ok = await saveWorkspaceToCloudAndLocal(nextData);
-    if (ok) setCloudConnected(true);
+    setCloudConnected(ok);
+    if (!ok) setToast({ message: 'Salvo neste navegador, mas a sincronização falhou.', type: 'warning' });
   }, []);
 
   const handleLoginSuccess = (
@@ -303,7 +311,6 @@ export function App() {
   ) => {
     setSession(newSession);
     setViewFilter('all');
-    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(newSession));
     if (updatedWorkspace) {
       persistWorkspace(updatedWorkspace);
     }
@@ -315,17 +322,22 @@ export function App() {
     } catch {
       // ignore
     }
-    localStorage.removeItem(SESSION_STORAGE_KEY);
     setSession(null);
   };
 
-  const meMember = workspace.members.find((m) => m.role === 'me') || {
+  const storedMeMember = workspace.members.find((m) => m.role === 'me') || {
     id: 'member-me',
-    name: 'Membro 1',
+    name: 'Eu',
     role: 'me' as const,
     avatarColor: '#1877F2',
     email: '',
     isRegistered: false,
+  };
+  const meMember = {
+    ...storedMeMember,
+    name: storedMeMember.name === 'Eu' || storedMeMember.name === 'Membro 1'
+      ? session?.name || 'Eu'
+      : storedMeMember.name,
   };
   const partnerMember = workspace.members.find((m) => m.role === 'partner') || {
     id: 'member-partner',
@@ -337,24 +349,7 @@ export function App() {
   };
 
   const isMeRegistered = Boolean(meMember.isRegistered);
-  const isPartnerRegistered = Boolean(partnerMember.isRegistered);
-
-  // Se o 2º parceiro estava aguardando aprovação e o anfitrião aprovou na nuvem, libera automaticamente
-  useEffect(() => {
-    if (
-      session &&
-      session.role === 'partner' &&
-      session.joinStatus === 'pending_approval' &&
-      isPartnerRegistered
-    ) {
-      const updatedSession: AppUserSession = {
-        ...session,
-        joinStatus: 'approved',
-      };
-      setSession(updatedSession);
-      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(updatedSession));
-    }
-  }, [session, isPartnerRegistered]);
+  const isPartnerRegistered = false;
 
   // Garantir que viewFilter nunca fique preso no escopo privado do outro parceiro
   useEffect(() => {
@@ -1150,14 +1145,14 @@ export function App() {
     }
   };
 
+  if (!authReady) {
+    return <div className="min-h-screen mf-canvas flex items-center justify-center text-white">Carregando...</div>;
+  }
+
   // Tela de Login / Cadastro
   if (!session) {
     return (
-      <AuthScreen
-        members={workspace.members}
-        roomToken={workspace.roomToken}
-        onSuccess={handleLoginSuccess}
-      />
+      <AuthScreen onSuccess={handleLoginSuccess} />
     );
   }
 
@@ -1215,17 +1210,11 @@ export function App() {
     (a) => a.status === 'pending'
   ).length;
 
-  const mainNavItems = [
+  const mainNavItems: { id: string; label: string; icon: typeof Users; badge?: number }[] = [
     { id: 'dashboard', label: 'Resumo', icon: LayoutDashboard },
     { id: 'accounts', label: 'Contas', icon: Landmark },
     { id: 'transactions', label: 'Transações', icon: ListOrdered },
     { id: 'cards', label: 'Cartões de crédito', icon: CardIcon },
-    {
-      id: 'approvals',
-      label: 'Aprovações',
-      icon: ShieldCheck,
-      badge: pendingApprovalsCount > 0 ? pendingApprovalsCount : undefined,
-    },
   ];
 
   const planNavItems = [
@@ -1238,9 +1227,7 @@ export function App() {
     { id: 'calendar', label: 'Calendário', icon: CalendarDays },
   ];
 
-  const systemNavItems = [
-    { id: 'settings', label: 'Casal & Token', icon: Users },
-  ];
+  const systemNavItems: { id: string; label: string; icon: typeof Users }[] = [];
 
   const handleCopySidebarToken = () => {
     if (!workspace.roomToken) return;
@@ -1432,20 +1419,28 @@ export function App() {
   };
 
   const handleSwitchRole = () => {
-    const nextRole: PersonRole = session.role === 'me' ? 'partner' : 'me';
-    const nextSession: AppUserSession = { ...session, role: nextRole };
-    setSession(nextSession);
-    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSession));
     setIsProfileModalOpen(false);
-    setToast({
-      message: `Perfil alternado para ${nextRole === 'me' ? meMember.name : partnerMember.name}!`,
-      type: 'info',
-    });
   };
 
   return (
     <div className="h-screen overflow-hidden mf-canvas flex flex-col relative">
       <LocalBackupButton />
+      <label className="fixed bottom-20 right-4 z-[100] rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-xl cursor-pointer hover:bg-blue-500">
+        Importar backup
+        <input type="file" accept=".json,application/json" className="hidden" onChange={async (event) => {
+          const file = event.target.files?.[0];
+          if (!file) return;
+          try {
+            const restored = await importLegacyBackup(file);
+            setWorkspace(restored);
+            setCloudConnected(true);
+            setToast({ message: `Backup importado: ${restored.accounts.length} contas e ${restored.transactions.length} transações.`, type: 'success' });
+          } catch (error) {
+            setToast({ message: error instanceof Error ? error.message : 'Falha ao importar backup.', type: 'warning' });
+          }
+          event.target.value = '';
+        }} />
+      </label>
       {/* Toast Notification Flutuante */}
       {toast && (
         <div className="fixed top-4 right-4 z-50 animate-modal-panel">
@@ -1503,7 +1498,7 @@ export function App() {
           onBack={activeCardDetail?.actions.onBack}
           isSidebarCollapsed={isSidebarCollapsed}
           member={currentMember}
-          brandSubtitle={`${meMember.name} & ${partnerMember.name}`}
+          brandSubtitle={meMember.name}
         />
       </header>
 

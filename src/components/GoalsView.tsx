@@ -40,7 +40,7 @@ export function GoalsView({
   const myMember =
     workspace.members.find((m) => m.role === sessionRole) || workspace.members[0];
   const partnerMember =
-    workspace.members.find((m) => m.role !== sessionRole) || workspace.members[1];
+    workspace.members.find((m) => m.role !== sessionRole) || workspace.members[0];
 
   const allowedAccounts = workspace.accounts.filter(
     (a) => !a.archivedAt && (a.owner === 'both' || a.owner === sessionRole)
@@ -94,7 +94,7 @@ export function GoalsView({
     e.preventDefault();
     if (targetAmount <= 0) return;
 
-    const safeOwner: OwnerScope = owner === 'both' ? 'both' : sessionRole;
+    const safeOwner: OwnerScope = 'me';
     const obj: FinancialGoal = {
       id: editingGoal ? editingGoal.id : `goal-${Date.now()}`,
       name: name.trim() || 'Novo Objetivo',
@@ -413,21 +413,6 @@ export function GoalsView({
               />
             </div>
 
-            {/* REGRA ESTRITA: Apenas Para o Casal ou Para Mim */}
-            <AppSelect
-              label="Para quem é este objetivo?"
-              value={owner}
-              onChange={(v) => setOwner(v as OwnerScope)}
-              options={[
-                { value: 'both', label: 'Para o Casal', icon: 'Users', color: '#1877F2' },
-                {
-                  value: sessionRole,
-                  label: `Para Mim (${myMember.name})`,
-                  icon: 'User',
-                  color: myMember.avatarColor,
-                },
-              ]}
-            />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

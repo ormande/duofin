@@ -328,7 +328,7 @@ export function TransactionModal({
       setSubcategoryId(sourceTx.subcategoryId || '');
       setSelectedTags(sourceTx.tags || []);
       setResponsibility(
-        sourceTx.responsibility === 'split' ? 'split' : sessionRole
+        'me'
       );
       setSplitMode(sourceTx.splitMode || 'percentage');
       setMySharePercent(sourceTx.mySharePercent ?? 50);
@@ -1042,7 +1042,7 @@ export function TransactionModal({
             )}
 
             {/* Categoria / Subcategoria */}
-            {type !== 'transfer' && (
+            {false && type !== 'transfer' && (
               <>
                 <div className={`flex items-center gap-2 py-2 ${rowBorder}`}>
                   <div className="flex-1 min-w-0 pl-1">

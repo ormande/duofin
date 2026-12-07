@@ -111,7 +111,7 @@ export function CardFormModal({
   const [dueOnBusinessDays, setDueOnBusinessDays] = useState(true);
   const [isLinkedAccount, setIsLinkedAccount] = useState(false);
   const [isMain, setIsMain] = useState(false);
-  const [owner, setOwner] = useState<OwnerScope>('both');
+  const [owner, setOwner] = useState<OwnerScope>('me');
   const [isColorPickerOpen, setIsColorPickerOpen] = useState(false);
 
   const brandOptions: SelectOption[] = BRANDS.map((b) => ({
@@ -155,7 +155,7 @@ export function CardFormModal({
       setDueOnBusinessDays(editingCard.dueOnBusinessDays ?? true);
       setIsLinkedAccount(Boolean(editingCard.isLinkedAccount));
       setIsMain(Boolean(editingCard.isMain));
-      setOwner(editingCard.owner === 'both' ? 'both' : sessionRole);
+      setOwner('me');
     } else {
       setName('');
       setColor('#1E88E5');
@@ -181,7 +181,7 @@ export function CardFormModal({
 
   const handleSave = () => {
     if (!canSave) return;
-    const safeOwner: OwnerScope = owner === 'both' ? 'both' : sessionRole;
+    const safeOwner: OwnerScope = 'me';
     const card: CreditCard = {
       id: editingCard ? editingCard.id : `card-${Date.now()}`,
       name: name.trim(),
@@ -404,23 +404,6 @@ export function CardFormModal({
           <AppSwitch checked={isMain} onChange={setIsMain} />
         </div>
 
-        {/* Titularidade (regra do casal) */}
-        <div className="pt-3">
-          <AppSelect
-            label="Titularidade do cartão"
-            value={owner}
-            onChange={(v) => setOwner(v as OwnerScope)}
-            options={[
-              { value: 'both', label: 'Compartilhado (Casal)', icon: 'Users', color: '#1877F2' },
-              {
-                value: sessionRole,
-                label: `Individual (${myMember.name})`,
-                icon: 'User',
-                color: myMember.avatarColor,
-              },
-            ]}
-          />
-        </div>
       </form>
 
       <ColorPickerDialog

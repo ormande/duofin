@@ -39,7 +39,7 @@ export const DEFAULT_ACCOUNT_CATEGORIES: AccountCategory[] = [
 ];
 
 /**
- * Retorna o banco de dados completamente ZERADO para o casal começar do absoluto zero.
+ * Retorna o banco de dados inicial para uso individual.
  * Apenas as categorias essenciais de receitas e despesas são fornecidas como base limpa.
  */
 export function getInitialSeedData(): WorkspaceData {
@@ -50,17 +50,9 @@ export function getInitialSeedData(): WorkspaceData {
     members: [
       {
         id: 'member-me',
-        name: 'Membro 1',
+        name: 'Eu',
         role: 'me',
         avatarColor: '#1877F2',
-        email: '',
-        isRegistered: false,
-      },
-      {
-        id: 'member-partner',
-        name: 'Membro 2',
-        role: 'partner',
-        avatarColor: '#E11D48',
         email: '',
         isRegistered: false,
       },

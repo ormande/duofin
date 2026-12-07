@@ -119,7 +119,7 @@ export function AccountFormModal({
   const [additionalData, setAdditionalData] = useState('');
   const [isDefault, setIsDefault] = useState(false);
   const [includeInTotal, setIncludeInTotal] = useState(true);
-  const [owner, setOwner] = useState<OwnerScope>('both');
+  const [owner, setOwner] = useState<OwnerScope>('me');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -135,7 +135,7 @@ export function AccountFormModal({
       setAdditionalData(editingAccount.additionalData ?? '');
       setIsDefault(Boolean(editingAccount.isDefault));
       setIncludeInTotal(editingAccount.includeInTotal);
-      setOwner(editingAccount.owner === 'both' ? 'both' : sessionRole);
+      setOwner('me');
     } else {
       setName('');
       const firstCat = workspace.accountCategories?.[0];
@@ -215,7 +215,7 @@ export function AccountFormModal({
     const fallbackIcon = selectedCat?.icon || editingAccount?.icon || 'Landmark';
     const fallbackColor = selectedCat?.color || editingAccount?.color || '#1877F2';
 
-    const safeOwner: OwnerScope = owner === 'both' ? 'both' : sessionRole;
+    const safeOwner: OwnerScope = 'me';
 
     const accObj: BankAccount = {
       id: editingAccount ? editingAccount.id : `acc-${Date.now()}`,
@@ -394,28 +394,6 @@ export function AccountFormModal({
           color="#1877F2"
         />
 
-        {/* Row 10: Titularidade (Casal / Individual) */}
-        <div className="pt-3 border-t border-slate-200 dark:border-white/10">
-          <AppSelect
-            label="Titularidade da conta"
-            value={owner}
-            onChange={(v) => setOwner(v as OwnerScope)}
-            options={[
-              {
-                value: 'both',
-                label: 'Conjunta / Casal',
-                icon: 'Users',
-                color: '#1877F2',
-              },
-              {
-                value: sessionRole,
-                label: `Individual (${myMember.name})`,
-                icon: 'User',
-                color: myMember.avatarColor,
-              },
-            ]}
-          />
-        </div>
       </form>
     </AppModal>
   );

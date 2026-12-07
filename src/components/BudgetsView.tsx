@@ -93,7 +93,7 @@ export function BudgetsView({
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (monthlyLimit <= 0) return;
-    const safeFilter: GlobalViewFilter = ownerFilter === 'all' ? 'all' : sessionRole;
+    const safeFilter: GlobalViewFilter = 'all';
     const obj: Budget = {
       id: editingBudget ? editingBudget.id : `bgt-${Date.now()}`,
       name: name.trim() || 'Orçamento Mensal',
@@ -396,7 +396,7 @@ export function BudgetsView({
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Ex: Alimentação, Lazer do Casal..."
+                placeholder="Ex: Alimentação, Moradia..."
                 className="w-full mf-input rounded-xl px-4 py-2.5 text-sm text-white"
               />
             </div>
@@ -441,21 +441,6 @@ export function BudgetsView({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* REGRA ESTRITA: Apenas Casal ou Minha Parte */}
-            <AppSelect
-              label="Escopo do orçamento"
-              value={ownerFilter}
-              onChange={(v) => setOwnerFilter(v as GlobalViewFilter)}
-              options={[
-                { value: 'all', label: 'Para o Casal (Consolidado)', icon: 'Users', color: '#1877F2' },
-                {
-                  value: sessionRole,
-                  label: `Para Mim (${myMember.name})`,
-                  icon: 'User',
-                  color: myMember.avatarColor,
-                },
-              ]}
-            />
 
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">

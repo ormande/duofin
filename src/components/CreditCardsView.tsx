@@ -130,7 +130,7 @@ export function CreditCardsView({
   }, [openRefundTrigger, activeDetailCardId, workspace.cards]);
 
   const partnerMember =
-    workspace.members.find((m) => m.role !== sessionRole) || workspace.members[1];
+    workspace.members.find((m) => m.role !== sessionRole) || workspace.members[0];
 
   // Cálculo de dados para cada cartão
   const cardsWithStats = workspace.cards.map((card) => {
