@@ -968,11 +968,17 @@ export function App() {
     setToast({ message: 'Cartão excluído!', type: 'success' });
   };
 
-  const handleSaveInvoicePayment = (payment: InvoicePayment, isEdit: boolean) => {
-    const next = isEdit
-      ? workspace.invoicePayments.map((p) => (p.id === payment.id ? payment : p))
-      : [payment, ...workspace.invoicePayments];
-    persistWorkspace({ ...workspace, invoicePayments: next });
+  const handleRecordInvoicePayment = (
+    payment: InvoicePayment,
+    debitTx: Transaction,
+    months: CreditCardMonth[]
+  ) => {
+    persistWorkspace({
+      ...workspace,
+      invoicePayments: [payment, ...workspace.invoicePayments],
+      transactions: [debitTx, ...workspace.transactions],
+      creditCardMonths: months,
+    });
     setToast({ message: 'Pagamento de fatura registrado!', type: 'success' });
   };
 
@@ -1793,7 +1799,7 @@ export function App() {
                 sessionRole={session.role}
                 onSaveCard={handleSaveCard}
                 onDeleteCard={handleDeleteCard}
-                onSaveInvoicePayment={handleSaveInvoicePayment}
+                onRecordInvoicePayment={handleRecordInvoicePayment}
                 onDeleteInvoicePayment={handleDeleteInvoicePayment}
                 onOpenNewCardExpense={(cardId) =>
                   handleOpenNewTx('expense', 'credit_card', undefined, undefined, cardId)

@@ -49,7 +49,7 @@ interface CreditCardsViewProps {
   sessionRole?: PersonRole;
   onSaveCard: (card: CreditCard, isEdit: boolean, openingInvoice?: number) => void;
   onDeleteCard: (cardId: string) => void;
-  onSaveInvoicePayment: (payment: InvoicePayment, isEdit: boolean) => void;
+  onRecordInvoicePayment: (payment: InvoicePayment, debitTx: Transaction, months: CreditCardMonth[]) => void;
   onDeleteInvoicePayment: (paymentId: string) => void;
   onOpenNewCardExpense: (cardId?: string) => void;
   onEditTx: (tx: Transaction) => void;
@@ -69,7 +69,7 @@ export function CreditCardsView({
   sessionRole = 'me',
   onSaveCard,
   onDeleteCard,
-  onSaveInvoicePayment,
+  onRecordInvoicePayment,
   onDeleteInvoicePayment,
   onOpenNewCardExpense,
   onEditTx,
@@ -183,13 +183,7 @@ export function CreditCardsView({
       notes,
     });
 
-    onSaveInvoicePayment(res.payment, false);
-    if (onSaveNewTransactions) {
-      onSaveNewTransactions([res.accountDebitTx]);
-    }
-    if (onUpdateCreditCardMonths) {
-      onUpdateCreditCardMonths(res.updatedCardMonths);
-    }
+    onRecordInvoicePayment(res.payment, res.accountDebitTx, res.updatedCardMonths);
     setIsPayModalOpen(false);
   };
 
@@ -423,7 +417,6 @@ export function CreditCardsView({
           invoiceTotal={payingCardStats.monthInvoiceTotal}
           invoicePaid={payingCardStats.monthInvoicePaid}
           invoiceRemaining={payingCardStats.monthInvoiceRemaining}
-          isClosed={payingCardStats.isClosed}
           workspace={workspace}
           sessionRole={sessionRole}
           onConfirmPayment={handleConfirmPayInvoice}

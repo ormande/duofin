@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   format,
   parseISO,
@@ -24,6 +25,8 @@ interface AppDatePickerProps {
   helperText?: string;
   /** Variante sem caixa (linha limpa, estilo Minhas Finanças) */
   plain?: boolean;
+  /** Abre o calendário acima de modais com conteúdo rolável. */
+  portal?: boolean;
 }
 
 const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -35,11 +38,36 @@ export function AppDatePicker({
   accentColor = '#1877F2',
   helperText,
   plain = false,
+  portal = false,
 }: AppDatePickerProps) {
   const [isOpen, setIsOpen] = useState(false);
   const selectedDate = value ? parseISO(value) : new Date();
   const [viewMonth, setViewMonth] = useState<Date>(startOfMonth(selectedDate));
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
+  const [popupPosition, setPopupPosition] = useState<{
+    left: number;
+    width: number;
+    top: number;
+    bottom: number;
+    above: boolean;
+  } | null>(null);
+
+  const updatePopupPosition = () => {
+    if (!portal || !triggerRef.current) return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    const width = Math.min(320, window.innerWidth - 24);
+    const left = Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12));
+    const spaceBelow = window.innerHeight - rect.bottom;
+    setPopupPosition({
+      left,
+      width,
+      top: rect.bottom + 8,
+      bottom: window.innerHeight - rect.top + 8,
+      above: spaceBelow < 390 && rect.top > spaceBelow,
+    });
+  };
 
   useEffect(() => {
     if (value) {
@@ -53,7 +81,8 @@ export function AppDatePicker({
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node) &&
+          !popupRef.current?.contains(e.target as Node)) {
         setIsOpen(false);
       }
     };
@@ -62,6 +91,17 @@ export function AppDatePicker({
     }
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !portal) return;
+    updatePopupPosition();
+    window.addEventListener('scroll', updatePopupPosition, true);
+    window.addEventListener('resize', updatePopupPosition);
+    return () => {
+      window.removeEventListener('scroll', updatePopupPosition, true);
+      window.removeEventListener('resize', updatePopupPosition);
+    };
+  }, [isOpen, portal]);
 
   const monthStart = startOfMonth(viewMonth);
   const monthEnd = endOfMonth(monthStart);
@@ -76,6 +116,59 @@ export function AppDatePicker({
 
   const monthTitle = format(viewMonth, 'MMMM yyyy', { locale: ptBR });
 
+  const calendar = (
+    <div ref={popupRef}
+      style={portal && popupPosition ? {
+        position: 'fixed',
+        left: popupPosition.left,
+        width: popupPosition.width,
+        top: popupPosition.above ? 'auto' : popupPosition.top,
+        bottom: popupPosition.above ? popupPosition.bottom : 'auto',
+        zIndex: 100000,
+        maxHeight: 'calc(100vh - 24px)',
+        overflowY: 'auto',
+      } : undefined}
+      className={`${portal ? '' : 'absolute right-0 mt-2 w-76 max-w-[calc(100vw-3rem)] sm:w-80 z-50'} bg-white dark:bg-[#1E293B] rounded-[24px] border border-slate-200 dark:border-slate-700/80 p-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150`}>
+      {/* Quick Shortcuts */}
+      <div className="flex items-center gap-1.5 mb-3 pb-2.5 border-b border-slate-200 dark:border-slate-700">
+        <button type="button" onClick={() => handleSelectDay(new Date())}
+          className="flex-1 py-1.5 px-2 rounded-xl bg-[#1877F2]/15 hover:bg-[#1877F2]/25 border border-[#1877F2]/40 text-[11px] font-bold text-[#1877F2] dark:text-[#60A5FA] cursor-pointer transition">Hoje</button>
+        <button type="button" onClick={() => handleSelectDay(subDays(new Date(), 1))}
+          className="flex-1 py-1.5 px-2 rounded-xl bg-slate-100 dark:bg-white/8 hover:bg-slate-200 dark:hover:bg-white/15 border border-slate-200 dark:border-white/10 text-[11px] font-medium text-slate-700 dark:text-slate-200 cursor-pointer transition">Ontem</button>
+        <button type="button" onClick={() => handleSelectDay(addMonths(selectedDate, 1))}
+          className="flex-1 py-1.5 px-2 rounded-xl bg-slate-100 dark:bg-white/8 hover:bg-slate-200 dark:hover:bg-white/15 border border-slate-200 dark:border-white/10 text-[11px] font-medium text-slate-700 dark:text-slate-200 cursor-pointer transition">+1 Mês</button>
+      </div>
+      <div className="flex items-center justify-between mb-3">
+        <button type="button" onClick={() => setViewMonth(subMonths(viewMonth, 1))}
+          className="w-8 h-8 rounded-xl mf-card-interactive flex items-center justify-center text-slate-700 dark:text-slate-200 hover:text-black dark:hover:text-white cursor-pointer"><ChevronLeft size={16} /></button>
+        <span className="text-sm font-bold text-slate-900 dark:text-white capitalize">{monthTitle}</span>
+        <button type="button" onClick={() => setViewMonth(addMonths(viewMonth, 1))}
+          className="w-8 h-8 rounded-xl mf-card-interactive flex items-center justify-center text-slate-700 dark:text-slate-200 hover:text-black dark:hover:text-white cursor-pointer"><ChevronRight size={16} /></button>
+      </div>
+      <div className="grid grid-cols-7 gap-1 mb-1">
+        {WEEKDAYS.map((dayName) => <div key={dayName}
+          className="text-center text-[10px] font-bold uppercase tracking-wider text-slate-400 py-1">{dayName}</div>)}
+      </div>
+      <div className="grid grid-cols-7 gap-1">
+        {days.map((day) => {
+          const isCurrentMonth = isSameMonth(day, monthStart);
+          const isSelected = value ? isSameDay(day, selectedDate) : false;
+          const isToday = isSameDay(day, new Date());
+          return <button key={day.toISOString()} type="button" onClick={() => handleSelectDay(day)}
+            className={`h-9 rounded-xl text-xs font-semibold flex items-center justify-center transition-all cursor-pointer relative ${
+              isSelected ? 'on-vivid shadow-md scale-105' : isCurrentMonth
+                ? 'text-slate-800 dark:text-slate-100 hover:bg-slate-200 dark:hover:bg-white/15'
+                : 'text-slate-400 dark:text-slate-600 hover:bg-slate-100 dark:hover:bg-white/5'
+            }`}
+            style={isSelected ? { backgroundColor: accentColor, border: `1px solid ${accentColor}` } : undefined}>
+            {format(day, 'd')}
+            {isToday && !isSelected && <span className="absolute bottom-1 w-1.5 h-1.5 rounded-full bg-[#10B981]" />}
+          </button>;
+        })}
+      </div>
+    </div>
+  );
+
   return (
     <div ref={containerRef} className="relative">
       {label && !plain && (
@@ -85,8 +178,12 @@ export function AppDatePicker({
       )}
 
       <button
+        ref={triggerRef}
         type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
+        onClick={() => {
+          if (!isOpen) updatePopupPosition();
+          setIsOpen((prev) => !prev);
+        }}
         className={
           plain
             ? 'w-full py-1 flex items-center justify-between gap-3 text-left cursor-pointer'
@@ -123,102 +220,7 @@ export function AppDatePicker({
         )}
       </button>
 
-      {isOpen && (
-        <div className="absolute right-0 mt-2 w-76 max-w-[calc(100vw-3rem)] sm:w-80 z-50 bg-white dark:bg-[#1E293B] rounded-[24px] border border-slate-200 dark:border-slate-700/80 p-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
-          {/* Quick Shortcuts */}
-          <div className="flex items-center gap-1.5 mb-3 pb-2.5 border-b border-slate-200 dark:border-slate-700">
-            <button
-              type="button"
-              onClick={() => handleSelectDay(new Date())}
-              className="flex-1 py-1.5 px-2 rounded-xl bg-[#1877F2]/15 hover:bg-[#1877F2]/25 border border-[#1877F2]/40 text-[11px] font-bold text-[#1877F2] dark:text-[#60A5FA] cursor-pointer transition"
-            >
-              Hoje
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectDay(subDays(new Date(), 1))}
-              className="flex-1 py-1.5 px-2 rounded-xl bg-slate-100 dark:bg-white/8 hover:bg-slate-200 dark:hover:bg-white/15 border border-slate-200 dark:border-white/10 text-[11px] font-medium text-slate-700 dark:text-slate-200 cursor-pointer transition"
-            >
-              Ontem
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectDay(addMonths(selectedDate, 1))}
-              className="flex-1 py-1.5 px-2 rounded-xl bg-slate-100 dark:bg-white/8 hover:bg-slate-200 dark:hover:bg-white/15 border border-slate-200 dark:border-white/10 text-[11px] font-medium text-slate-700 dark:text-slate-200 cursor-pointer transition"
-            >
-              +1 Mês
-            </button>
-          </div>
-
-          {/* Month Header */}
-          <div className="flex items-center justify-between mb-3">
-            <button
-              type="button"
-              onClick={() => setViewMonth(subMonths(viewMonth, 1))}
-              className="w-8 h-8 rounded-xl mf-card-interactive flex items-center justify-center text-slate-700 dark:text-slate-200 hover:text-black dark:hover:text-white cursor-pointer"
-            >
-              <ChevronLeft size={16} />
-            </button>
-            <span className="text-sm font-bold text-slate-900 dark:text-white capitalize">{monthTitle}</span>
-            <button
-              type="button"
-              onClick={() => setViewMonth(addMonths(viewMonth, 1))}
-              className="w-8 h-8 rounded-xl mf-card-interactive flex items-center justify-center text-slate-700 dark:text-slate-200 hover:text-black dark:hover:text-white cursor-pointer"
-            >
-              <ChevronRight size={16} />
-            </button>
-          </div>
-
-          {/* Weekday Headers */}
-          <div className="grid grid-cols-7 gap-1 mb-1">
-            {WEEKDAYS.map((dayName) => (
-              <div
-                key={dayName}
-                className="text-center text-[10px] font-bold uppercase tracking-wider text-slate-400 py-1"
-              >
-                {dayName}
-              </div>
-            ))}
-          </div>
-
-          {/* Days Grid */}
-          <div className="grid grid-cols-7 gap-1">
-            {days.map((day) => {
-              const isCurrentMonth = isSameMonth(day, monthStart);
-              const isSelected = value ? isSameDay(day, selectedDate) : false;
-              const isToday = isSameDay(day, new Date());
-
-              return (
-                <button
-                  key={day.toISOString()}
-                  type="button"
-                  onClick={() => handleSelectDay(day)}
-                  className={`h-9 rounded-xl text-xs font-semibold flex items-center justify-center transition-all cursor-pointer relative ${
-                    isSelected
-                      ? 'on-vivid shadow-md scale-105'
-                      : isCurrentMonth
-                      ? 'text-slate-800 dark:text-slate-100 hover:bg-slate-200 dark:hover:bg-white/15'
-                      : 'text-slate-400 dark:text-slate-600 hover:bg-slate-100 dark:hover:bg-white/5'
-                  }`}
-                  style={
-                    isSelected
-                      ? {
-                          backgroundColor: accentColor,
-                          border: `1px solid ${accentColor}`,
-                        }
-                      : undefined
-                  }
-                >
-                  {format(day, 'd')}
-                  {isToday && !isSelected && (
-                    <span className="absolute bottom-1 w-1.5 h-1.5 rounded-full bg-[#10B981]" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {isOpen && (portal ? createPortal(calendar, document.body) : calendar)}
     </div>
   );
 }

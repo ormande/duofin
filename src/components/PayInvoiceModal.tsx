@@ -1,20 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import {
   AlertTriangle,
   Banknote,
   CalendarDays,
   CheckCircle2,
-  ChevronDown,
   CircleDollarSign,
   Landmark,
   Zap,
 } from 'lucide-react';
 import { CreditCard, PersonRole, WorkspaceData } from '../types/finance';
-import { formatCurrency, formatMonthLabel } from '../lib/financeUtils';
+import { computeInvoiceDueDateFromMonth, formatCurrency, formatMonthLabel } from '../lib/financeUtils';
 import { AppModal } from './ui/AppModal';
 import { AppDatePicker } from './ui/AppDatePicker';
 import { CurrencyInput } from './ui/CurrencyInput';
+import { AppSelect } from './ui/AppSelect';
 
 interface PayInvoiceModalProps {
   isOpen: boolean;
@@ -24,7 +24,6 @@ interface PayInvoiceModalProps {
   invoiceTotal: number;
   invoicePaid: number;
   invoiceRemaining: number;
-  isClosed: boolean;
   workspace: WorkspaceData;
   sessionRole?: PersonRole;
   onConfirmPayment: (params: {
@@ -44,22 +43,23 @@ export function PayInvoiceModal({
   invoiceTotal,
   invoicePaid,
   invoiceRemaining,
-  isClosed,
   workspace,
   sessionRole = 'me',
   onConfirmPayment,
 }: PayInvoiceModalProps) {
-  const allowedAccounts = workspace.accounts.filter(
+  const allowedAccounts = useMemo(() => workspace.accounts.filter(
     (a) => !a.archivedAt && (a.owner === 'both' || a.owner === sessionRole)
-  );
+  ), [workspace.accounts, sessionRole]);
+  const invoiceDueDate = computeInvoiceDueDateFromMonth(
+    invoiceMonth, card, 0, workspace.creditCardMonths || []
+  ).dueDate;
 
-  const [paymentType, setPaymentType] = useState<'full' | 'partial' | 'advance'>(
-    !isClosed ? 'advance' : 'full'
-  );
+  const [paymentType, setPaymentType] = useState<'full' | 'partial' | 'advance'>('full');
   const [amount, setAmount] = useState<number>(0);
   const [paidDate, setPaidDate] = useState<string>(format(new Date(), 'yyyy-MM-dd'));
   const [accountId, setAccountId] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
+  const canAdvance = paidDate < invoiceDueDate;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -69,29 +69,33 @@ export function PayInvoiceModal({
       allowedAccounts[0];
 
     setAccountId(defaultAcc?.id || '');
-    setPaidDate(format(new Date(), 'yyyy-MM-dd'));
+    const today = format(new Date(), 'yyyy-MM-dd');
+    setPaidDate(today);
     setNotes('');
+    setPaymentType('full');
+    setAmount(Math.max(0, invoiceRemaining));
+  }, [isOpen, card, invoiceRemaining, invoiceDueDate, allowedAccounts]);
 
-    if (!isClosed) {
-      setPaymentType('advance');
-      setAmount(invoiceRemaining > 0 ? invoiceRemaining : 0);
-    } else {
-      setPaymentType('full');
-      setAmount(invoiceRemaining > 0 ? invoiceRemaining : 0);
+  useEffect(() => {
+    if (!canAdvance && paymentType === 'advance') {
+      setPaymentType(amount < invoiceRemaining ? 'partial' : 'full');
     }
-  }, [isOpen, card, invoiceRemaining, isClosed, allowedAccounts]);
+  }, [canAdvance, paymentType, amount, invoiceRemaining]);
 
   const handleTypeChange = (type: 'full' | 'partial' | 'advance') => {
+    if (type === 'advance' && !canAdvance) return;
     setPaymentType(type);
     if (type === 'full') {
       setAmount(invoiceRemaining);
     } else if (type === 'partial') {
-      setAmount(Math.max(10, Math.round(invoiceRemaining / 2)));
+      setAmount(Number((invoiceRemaining / 2).toFixed(2)));
     }
   };
 
   const remainingAfterPayment = Math.max(0, Number((invoiceRemaining - amount).toFixed(2)));
-  const canSubmit = amount > 0 && accountId.length > 0;
+  const canSubmit = amount > 0 && amount <= invoiceRemaining && accountId.length > 0 &&
+    (paymentType !== 'full' || amount === invoiceRemaining) &&
+    (paymentType !== 'advance' || canAdvance);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -145,7 +149,7 @@ export function PayInvoiceModal({
         </div>
 
         {/* Modalidades de Pagamento */}
-        <div className="grid grid-cols-3 gap-2">
+        <div className={`grid ${canAdvance ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
           <button
             type="button"
             onClick={() => handleTypeChange('full')}
@@ -172,7 +176,7 @@ export function PayInvoiceModal({
             <span>Parcial</span>
           </button>
 
-          <button
+          {canAdvance && <button
             type="button"
             onClick={() => handleTypeChange('advance')}
             className={`py-2.5 px-2 rounded-2xl flex flex-col items-center justify-center gap-1 border text-xs font-semibold cursor-pointer transition ${
@@ -183,7 +187,7 @@ export function PayInvoiceModal({
           >
             <Zap size={16} />
             <span>Adiantado</span>
-          </button>
+          </button>}
         </div>
 
         {/* Valor a pagar */}
@@ -196,7 +200,10 @@ export function PayInvoiceModal({
             <div className="flex-1">
               <CurrencyInput
                 value={amount}
-                onChange={setAmount}
+                onChange={(nextAmount) => {
+                  setAmount(nextAmount);
+                  if (paymentType === 'full' && nextAmount < invoiceRemaining) setPaymentType('partial');
+                }}
                 autoFocus
                 accentTextClass="text-slate-800 dark:text-white"
               />
@@ -223,20 +230,20 @@ export function PayInvoiceModal({
           <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">
             Debitar da conta
           </div>
-          <div className="relative flex items-center gap-3">
+          <div className="flex items-center gap-3">
             <Landmark size={20} className="text-slate-400 shrink-0" />
-            <select
+            <AppSelect
+              plain
               value={accountId}
-              onChange={(e) => setAccountId(e.target.value)}
-              className="flex-1 appearance-none bg-transparent text-base cursor-pointer focus:outline-hidden"
-            >
-              {allowedAccounts.map((a) => (
-                <option key={a.id} value={a.id} className="text-slate-900">
-                  {a.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={16} className="text-slate-400 shrink-0 pointer-events-none" />
+              onChange={setAccountId}
+              options={allowedAccounts.map((account) => ({
+                value: account.id,
+                label: account.name,
+                icon: account.icon || 'Landmark',
+                color: account.color,
+              }))}
+              className="flex-1 min-w-0"
+            />
           </div>
         </div>
 
@@ -248,7 +255,7 @@ export function PayInvoiceModal({
           <div className="flex items-center gap-3">
             <CalendarDays size={20} className="text-slate-400 shrink-0" />
             <div className="flex-1">
-              <AppDatePicker value={paidDate} onChange={setPaidDate} />
+              <AppDatePicker value={paidDate} onChange={setPaidDate} portal />
             </div>
           </div>
         </div>
