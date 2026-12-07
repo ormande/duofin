@@ -1257,7 +1257,8 @@ export function AccountsView({
             label="Novo saldo real hoje (R$)"
             value={desiredBalance}
             onChange={setDesiredBalance}
-            accentTextClass="text-[#109868]"
+            allowNegative
+            accentTextClass={desiredBalance < 0 ? 'text-[#D94332]' : 'text-[#109868]'}
             autoFocus
           />
 
@@ -1532,7 +1533,7 @@ export function AccountsView({
                       monthInitialBalance: targetBal.monthInitialBalance,
                       isCustomInitial: targetBal.isCustomInitial,
                     });
-                    setDesiredBalance(Math.max(0, Number(targetBal.currentBalance.toFixed(2))));
+                    setDesiredBalance(Number(targetBal.currentBalance.toFixed(2)));
                   }}
                   className="w-full px-3 py-2 rounded-full text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 flex items-center gap-2 cursor-pointer font-medium"
                 >

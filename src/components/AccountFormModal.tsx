@@ -300,6 +300,7 @@ export function AccountFormModal({
               <CurrencyInput
                 value={initialBalance}
                 onChange={setInitialBalance}
+                allowNegative
                 accentTextClass="text-slate-900 dark:text-white font-semibold text-right"
               />
             </div>

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 
 interface CurrencyInputProps {
   value: number; // Valor em Reais (ex: 12.34)
@@ -12,6 +12,8 @@ interface CurrencyInputProps {
   plain?: boolean;
   /** Variante sem caixa e alinhada à direita ("R$ 0,00"), usada em linhas de formulário. */
   bare?: boolean;
+  /** Permite alternar o sinal sem liberar valores negativos nos demais campos. */
+  allowNegative?: boolean;
 }
 
 /**
@@ -28,24 +30,45 @@ export function CurrencyInput({
   autoFocus = false,
   plain = false,
   bare = false,
+  allowNegative = false,
 }: CurrencyInputProps) {
-  const cents = Math.round((Number.isFinite(value) ? value : 0) * 100);
+  const [negativeDraft, setNegativeDraft] = useState(value < 0);
+
+  useEffect(() => {
+    if (value !== 0 || !allowNegative) setNegativeDraft(value < 0);
+  }, [value, allowNegative]);
+
+  const isNegative = allowNegative && (value < 0 || (value === 0 && negativeDraft));
+  const cents = Math.round(Math.abs(Number.isFinite(value) ? value : 0) * 100);
 
   const formattedNumber = new Intl.NumberFormat('pt-BR', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(cents / 100);
+  const displayedNumber = `${isNegative ? '-' : ''}${formattedNumber}`;
+
+  const setSignedAmount = (amount: number, negative: boolean) => {
+    setNegativeDraft(negative);
+    onChange(negative ? -amount : amount);
+  };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const negative = allowNegative && e.target.value.includes('-');
     const rawDigits = e.target.value.replace(/\D/g, '');
     if (!rawDigits) {
-      onChange(0);
+      setSignedAmount(0, negative);
       return;
     }
     // Limita a 12 dígitos para evitar overflow (até R$ 9.999.999.999,99)
     const clipped = rawDigits.slice(0, 12);
     const nextCents = parseInt(clipped, 10);
-    onChange(nextCents / 100);
+    setSignedAmount(nextCents / 100, negative);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!allowNegative || (e.key !== '-' && e.key !== '+')) return;
+    e.preventDefault();
+    setSignedAmount(Math.abs(value), e.key === '-');
   };
 
   const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
@@ -76,8 +99,9 @@ export function CurrencyInput({
         inputMode="numeric"
         required={required}
         autoFocus={autoFocus}
-        value={`R$ ${formattedNumber}`}
+        value={`R$ ${displayedNumber}`}
         onChange={handleChange}
+        onKeyDown={handleKeyDown}
         onFocus={handleFocus}
         onClick={handleClick}
         className={`w-full bg-transparent border-0 outline-none text-base text-right ${accentTextClass} ${className}`}
@@ -96,19 +120,31 @@ export function CurrencyInput({
         <span className={`absolute ${plain ? 'left-0' : 'left-3.5'} top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400 pointer-events-none`}>
           R$
         </span>
+        {allowNegative && (
+          <button
+            type="button"
+            onClick={() => setSignedAmount(Math.abs(value), !isNegative)}
+            aria-label={isNegative ? 'Tornar saldo positivo' : 'Tornar saldo negativo'}
+            title={isNegative ? 'Tornar saldo positivo' : 'Tornar saldo negativo'}
+            className={`absolute z-10 top-1/2 -translate-y-1/2 h-6 w-6 rounded-full text-sm font-bold ${plain ? 'left-8' : 'left-10'} ${isNegative ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300' : 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-200'}`}
+          >
+            ±
+          </button>
+        )}
         <input
           type="text"
-          inputMode="numeric"
+          inputMode={allowNegative ? 'decimal' : 'numeric'}
           required={required}
           autoFocus={autoFocus}
-          value={formattedNumber}
+          value={displayedNumber}
           onChange={handleChange}
+          onKeyDown={handleKeyDown}
           onFocus={handleFocus}
           onClick={handleClick}
           className={
             plain
-              ? `w-full bg-transparent border-0 outline-none pl-8 pr-1 py-1 text-xl font-extrabold text-left tracking-tight ${accentTextClass} ${className}`
-              : `w-full mf-input rounded-2xl pl-10 pr-4 py-2.5 text-base font-extrabold text-right tracking-tight ${accentTextClass} ${className}`
+              ? `w-full bg-transparent border-0 outline-none ${allowNegative ? 'pl-16' : 'pl-8'} pr-1 py-1 text-xl font-extrabold text-left tracking-tight ${accentTextClass} ${className}`
+              : `w-full mf-input rounded-2xl ${allowNegative ? 'pl-16' : 'pl-10'} pr-4 py-2.5 text-base font-extrabold text-right tracking-tight ${accentTextClass} ${className}`
           }
         />
       </div>
