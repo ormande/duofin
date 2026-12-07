@@ -271,8 +271,8 @@ export function TransactionsView({
     <div className="space-y-4 animate-screen-slide">
       {/* Sub-abas (padrão Minhas Finanças): Despesas | Receitas | Transferências | Extrato.
           Busca, filtros, exportar e "+" ficam na Topbar única. */}
-      <div className="mf-card rounded-2xl p-2 flex flex-col xl:flex-row gap-2 xl:items-center">
-        <div className="grid grid-cols-4 gap-1 bg-slate-100 dark:bg-black/20 p-1 rounded-xl flex-1">
+      <div className="mf-card rounded-2xl p-2">
+        <div className="grid grid-cols-4 gap-1 bg-slate-100 dark:bg-black/20 p-1 rounded-xl">
           {(
             [
               { id: 'expense', label: 'Despesas', icon: ArrowDownCircle, vivid: 'btn-vivid-crimson' },
@@ -295,28 +295,6 @@ export function TransactionsView({
               <span className="truncate">{label}</span>
             </button>
           ))}
-        </div>
-        <div className="flex items-center justify-end gap-1.5 px-1 text-xs text-slate-500 dark:text-slate-400">
-          <span className="mr-1">Por página</span>
-          {([10, 20, 50] as const).map((size) => (
-            <button key={size} type="button" onClick={() => setPageSize(size)}
-              aria-label={`Exibir ${size} transações por página`}
-              className={`px-2 py-1.5 rounded-lg font-bold cursor-pointer ${pageSize === size
-                ? 'btn-vivid-blue on-vivid' : 'hover:bg-slate-100 dark:hover:bg-white/10'}`}>
-              {size}
-            </button>
-          ))}
-          <span className="mx-1 whitespace-nowrap">{currentPage}/{pageCount}</span>
-          <button type="button" onClick={() => setPage(Math.max(1, currentPage - 1))}
-            disabled={currentPage === 1} aria-label="Página anterior"
-            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-40 cursor-pointer">
-            <ChevronLeft size={15} />
-          </button>
-          <button type="button" onClick={() => setPage(Math.min(pageCount, currentPage + 1))}
-            disabled={currentPage === pageCount} aria-label="Próxima página"
-            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-40 cursor-pointer">
-            <ChevronRight size={15} />
-          </button>
         </div>
       </div>
 
@@ -623,6 +601,42 @@ export function TransactionsView({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {entries.length > 0 && (
+          <div className="px-4 py-3 border-t border-white/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+            <span className="whitespace-nowrap">
+              Exibindo <strong className="text-slate-800 dark:text-slate-200">{(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, entries.length)}</strong> de {entries.length} transações
+            </span>
+            <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+              <span>Por página</span>
+              <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-white/10 p-0.5" role="group" aria-label="Transações por página">
+                {([10, 20, 50] as const).map((size) => (
+                  <button key={size} type="button" onClick={() => setPageSize(size)}
+                    aria-label={`Exibir ${size} transações por página`}
+                    aria-pressed={pageSize === size}
+                    className={`min-w-8 px-2 py-1 rounded-md font-semibold transition cursor-pointer ${pageSize === size
+                      ? 'bg-slate-200 dark:bg-white/15 text-slate-900 dark:text-white'
+                      : 'hover:bg-slate-100 dark:hover:bg-white/10'}`}>
+                    {size}
+                  </button>
+                ))}
+              </div>
+              <span className="ml-auto sm:ml-2 whitespace-nowrap">Página {currentPage} de {pageCount}</span>
+              <div className="inline-flex items-center gap-1">
+                <button type="button" onClick={() => setPage(Math.max(1, currentPage - 1))}
+                  disabled={currentPage === 1} aria-label="Página anterior"
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
+                  <ChevronLeft size={15} />
+                </button>
+                <button type="button" onClick={() => setPage(Math.min(pageCount, currentPage + 1))}
+                  disabled={currentPage === pageCount} aria-label="Próxima página"
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+            </div>
           </div>
         )}
 

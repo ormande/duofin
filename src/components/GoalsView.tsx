@@ -52,7 +52,6 @@ export function GoalsView({
   const [targetAmount, setTargetAmount] = useState<number>(15000);
   const [initialAmount, setInitialAmount] = useState<number>(0);
   const [deadline, setDeadline] = useState(format(new Date(), 'yyyy-MM-dd'));
-  const [linkedAccountId, setLinkedAccountId] = useState(allowedAccounts[0]?.id || '');
   const [owner, setOwner] = useState<OwnerScope>('both');
   const [icon, setIcon] = useState('Target');
   const [color, setColor] = useState('#109868');
@@ -71,7 +70,6 @@ export function GoalsView({
     setTargetAmount(15000);
     setInitialAmount(0);
     setDeadline(format(new Date(Date.now() + 180 * 86400000), 'yyyy-MM-dd'));
-    setLinkedAccountId(allowedAccounts[0]?.id || '');
     setOwner('both');
     setIcon('Target');
     setColor('#109868');
@@ -84,7 +82,6 @@ export function GoalsView({
     setTargetAmount(g.targetAmount);
     setInitialAmount(g.initialAmount);
     setDeadline(g.deadline);
-    setLinkedAccountId(g.linkedAccountId || '');
     setOwner(g.owner === 'both' ? 'both' : sessionRole);
     setIcon(g.icon);
     setColor(g.color);
@@ -93,7 +90,7 @@ export function GoalsView({
 
   const handleSaveGoalForm = (e: React.FormEvent) => {
     e.preventDefault();
-    if (targetAmount <= 0 || (!editingGoal && initialAmount > 0 && !linkedAccountId)) return;
+    if (targetAmount <= 0 || initialAmount < 0) return;
 
     const safeOwner: OwnerScope = 'me';
     const goalId = editingGoal?.id || `goal-${Date.now()}`;
@@ -101,17 +98,13 @@ export function GoalsView({
       id: goalId,
       name: name.trim() || 'Novo Objetivo',
       targetAmount,
-      initialAmount: editingGoal?.initialAmount || 0,
+      initialAmount: editingGoal?.initialAmount ?? initialAmount,
       deadline,
-      linkedAccountId: linkedAccountId || undefined,
+      linkedAccountId: editingGoal?.linkedAccountId,
       owner: safeOwner,
       icon,
       color,
-      contributions: editingGoal ? editingGoal.contributions : initialAmount > 0
-        ? [{ id: `contrib-initial-${goalId}`, date: format(new Date(), 'yyyy-MM-dd'),
-            amount: initialAmount, member: sessionRole, accountId: linkedAccountId,
-            notes: 'Depósito inicial' }]
-        : [],
+      contributions: editingGoal?.contributions || [],
     };
     if (onSaveGoal(obj, Boolean(editingGoal)) === false) return;
     setIsGoalModalOpen(false);
@@ -434,10 +427,13 @@ export function GoalsView({
 
             {editingGoal ? (
               <div className="text-xs text-slate-500 dark:text-slate-400 self-center">
-                Saldo inicial legado: {formatCurrency(editingGoal.initialAmount)}. Use depósitos para acrescentar dinheiro.
+                Saldo inicial definido na criação: {formatCurrency(editingGoal.initialAmount)}. Depósitos posteriores saem de uma conta.
               </div>
             ) : (
-              <CurrencyInput label="Depósito inicial (R$)" value={initialAmount} onChange={setInitialAmount} />
+              <div>
+                <CurrencyInput label="Saldo inicial já guardado (R$)" value={initialAmount} onChange={setInitialAmount} />
+                <p className="mt-1.5 text-[11px] text-slate-400">Informado só na criação; não debita nenhuma conta.</p>
+              </div>
             )}
           </div>
 
@@ -449,17 +445,6 @@ export function GoalsView({
               accentColor={color}
             />
 
-            <AppSelect
-              label="Conta para o depósito inicial"
-              value={linkedAccountId}
-              onChange={setLinkedAccountId}
-              options={allowedAccounts.map((a) => ({
-                value: a.id,
-                label: a.name,
-                icon: a.icon,
-                color: a.color,
-              }))}
-            />
           </div>
 
           <IconAndColorPicker
@@ -468,10 +453,6 @@ export function GoalsView({
             selectedColor={color}
             onSelectColor={setColor}
           />
-
-          {!editingGoal && initialAmount > 0 && !linkedAccountId && (
-            <p className="text-xs text-[#D94332]">Escolha uma conta para debitar o depósito inicial.</p>
-          )}
 
           <div className="flex justify-end gap-2.5 pt-3 border-t border-white/10">
             <button
@@ -483,7 +464,7 @@ export function GoalsView({
             </button>
             <button
               type="submit"
-              disabled={targetAmount <= 0 || (!editingGoal && initialAmount > 0 && !linkedAccountId)}
+              disabled={targetAmount <= 0 || initialAmount < 0}
               className="px-5 py-2.5 rounded-xl btn-vivid-blue text-xs font-bold text-white cursor-pointer"
             >
               Salvar objetivo
