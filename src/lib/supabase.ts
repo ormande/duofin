@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { PersonRole, WorkspaceData } from '../types/finance';
 import { getInitialSeedData } from './seedData';
+import { reconcileInvoiceTransactionStatuses } from './financeUtils';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || 'https://knwsmbnhcmgulzyfgwtu.supabase.co';
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY ||
@@ -60,7 +61,7 @@ export function toPersonalWorkspace(input: WorkspaceData): WorkspaceData {
     members: [{ ...seed.members[0], ...(input.members?.find((m) => m.role === 'me') || {}), role: 'me' }],
     accounts: (input.accounts || []).map((account) => ({ ...account, owner: 'me' })),
     cards: (input.cards || []).map((card) => ({ ...card, owner: 'me' })),
-    transactions: transactions.map((transaction) => ({
+    transactions: reconcileInvoiceTransactionStatuses(transactions, input.invoicePayments || [], input.creditCardMonths || []).map((transaction) => ({
       ...transaction,
       responsibility: 'me',
       paidBy: 'me',
@@ -110,8 +111,13 @@ export async function loadWorkspaceFromCloudOrLocal(): Promise<{
       }
     }
     localStorage.setItem(cacheKey(auth.user.id), JSON.stringify(workspace));
-    const removedLegacyDebits = (data.payload as WorkspaceData).transactions?.length !== workspace.transactions.length;
-    const cloudConnected = removedLegacyDebits ? await saveWorkspaceToCloudAndLocal(workspace) : true;
+    const originalTransactions = (data.payload as WorkspaceData).transactions || [];
+    const reconciled = originalTransactions.length !== workspace.transactions.length ||
+      workspace.transactions.some((tx) => {
+        const original = originalTransactions.find((item) => item.id === tx.id);
+        return original?.status !== tx.status || original?.invoiceSettlementId !== tx.invoiceSettlementId;
+      });
+    const cloudConnected = reconciled ? await saveWorkspaceToCloudAndLocal(workspace) : true;
     return { data: workspace, cloudConnected };
   }
   const cached = localStorage.getItem(cacheKey(auth.user.id));

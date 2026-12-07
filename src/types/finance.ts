@@ -137,6 +137,7 @@ export interface InvoicePayment {
   paidDate: string;     // 'YYYY-MM-DD'
   accountId: string;
   paidBy: PersonRole;
+  paymentType?: 'full' | 'partial' | 'advance';
   notes?: string;
 }
 
@@ -176,6 +177,7 @@ export interface Transaction {
   destinationAccountId?: string; // For transfers
   cardId?: string;
   invoiceMonth?: string;         // YYYY-MM (Fatura do cartão onde cai a compra)
+  invoiceSettlementId?: string;  // Pagamento que quitou esta compra pela fatura
   categoryId: string;
   subcategoryId?: string;
   tags: string[];                // Array of Tag IDs

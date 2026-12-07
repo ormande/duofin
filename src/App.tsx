@@ -36,6 +36,7 @@ import {
   formatMonthNameOnly,
   computeCustomInitialForDesiredBalance,
   upsertAccountMonthBalance,
+  reconcileInvoiceTransactionStatuses,
 } from './lib/financeUtils';
 import { AuthScreen } from './components/AuthScreen';
 import { SettingsView } from './components/SettingsView';
@@ -297,8 +298,14 @@ export function App() {
   }, [session?.id, syncFromCloud]);
 
   const persistWorkspace = useCallback(async (nextData: WorkspaceData) => {
-    setWorkspace(nextData);
-    const ok = await saveWorkspaceToCloudAndLocal(nextData);
+    const reconciled = {
+      ...nextData,
+      transactions: reconcileInvoiceTransactionStatuses(
+        nextData.transactions, nextData.invoicePayments, nextData.creditCardMonths || []
+      ),
+    };
+    setWorkspace(reconciled);
+    const ok = await saveWorkspaceToCloudAndLocal(reconciled);
     setCloudConnected(ok);
     if (!ok) setToast({ message: 'Salvo neste navegador, mas a sincronização falhou.', type: 'warning' });
     return ok;
@@ -623,6 +630,7 @@ export function App() {
   };
 
   const handleToggleTxStatus = (tx: Transaction) => {
+    if (tx.paymentMethod === 'credit_card') return;
     const nextStatus = tx.status === 'paid' ? 'pending' : 'paid';
     const nextTransactions = workspace.transactions.map((item) =>
       item.id === tx.id
@@ -972,9 +980,10 @@ export function App() {
     payment: InvoicePayment,
     months: CreditCardMonth[]
   ) => {
+    const nextPayments = [payment, ...workspace.invoicePayments];
     persistWorkspace({
       ...workspace,
-      invoicePayments: [payment, ...workspace.invoicePayments],
+      invoicePayments: nextPayments,
       creditCardMonths: months,
     });
     setToast({ message: 'Pagamento de fatura registrado!', type: 'success' });

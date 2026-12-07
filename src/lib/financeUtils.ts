@@ -840,6 +840,36 @@ export function calculateCardLimitAndInvoice(
   };
 }
 
+/** Mantém as compras do cartão alinhadas à quitação da respectiva fatura. */
+export function reconcileInvoiceTransactionStatuses(
+  transactions: Transaction[],
+  payments: InvoicePayment[],
+  cardMonths: CreditCardMonth[]
+): Transaction[] {
+  const paidMonths = new Map<string, CreditCardMonth>(cardMonths
+    .filter((month) => month.status === 'paid')
+    .map((month) => [`${month.cardId}:${month.month}`, month]));
+  return transactions.map((tx) => {
+    if (tx.paymentMethod !== 'credit_card' || !tx.cardId) return tx;
+    const month = tx.invoiceMonth || tx.dueDate.slice(0, 7);
+    const paidMonth = paidMonths.get(`${tx.cardId}:${month}`);
+    const payment = paidMonth && payments
+      .filter((item) => item.cardId === tx.cardId && item.invoiceMonth === month)
+      .sort((a, b) => b.paidDate.localeCompare(a.paidDate))[0];
+    if (paidMonth && payment && tx.status === 'pending') {
+      return { ...tx, status: 'paid' as const, paidDate: paidMonth.paidDate || payment.paidDate,
+        invoiceSettlementId: payment.id };
+    }
+    if (paidMonth && payment && tx.invoiceSettlementId && tx.invoiceSettlementId !== payment.id) {
+      return { ...tx, invoiceSettlementId: payment.id };
+    }
+    if ((!paidMonth || !payment) && tx.invoiceSettlementId) {
+      return { ...tx, status: 'pending' as const, paidDate: undefined, invoiceSettlementId: undefined };
+    }
+    return tx;
+  });
+}
+
 /**
  * Registra o pagamento de uma fatura (Total, Parcial ou Antecipado)
  * de acordo com a lógica do Minhas Finanças:
@@ -884,6 +914,7 @@ export function applyInvoicePaymentOperation({
     paidDate,
     accountId,
     paidBy,
+    paymentType,
     notes:
       notes ||
       `Pagamento Fatura ${formatMonthLabel(invoiceMonth)} (${

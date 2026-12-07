@@ -150,6 +150,27 @@ export function TransactionsView({
       }
     });
 
+  // Pagamentos aparecem apenas no Extrato, separados das compras e sem categoria.
+  const filteredPayments = typeFilter === 'all' && categoryFilter === 'all' && statusFilter !== 'pending'
+    ? (workspace.invoicePayments || []).filter((payment) => {
+        if (payment.paidDate.slice(0, 7) !== selectedMonth) return false;
+        if (accountFilter !== 'all' && payment.accountId !== accountFilter) return false;
+        const cardName = workspace.cards.find((card) => card.id === payment.cardId)?.name || '';
+        return !search.trim() || `pagamento de fatura ${cardName}`.toLowerCase().includes(search.trim().toLowerCase());
+      })
+    : [];
+  const entries = [
+    ...filtered.map((tx) => ({ kind: 'transaction' as const, tx, date: tx.dueDate,
+      amount: getEffectiveTransactionAmount(tx, viewFilter), label: tx.description })),
+    ...filteredPayments.map((payment) => ({ kind: 'payment' as const, payment,
+      date: payment.paidDate, amount: payment.amount,
+      label: `Pagamento de fatura: ${workspace.cards.find((card) => card.id === payment.cardId)?.name || 'Cartão de crédito'}` })),
+  ].sort((a, b) => {
+    if (sortMode === 'amount-desc') return b.amount - a.amount;
+    if (sortMode === 'alpha') return a.label.localeCompare(b.label, 'pt-BR');
+    return sortMode === 'date-asc' ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date);
+  });
+
   let paidSum = 0;
   let pendingSum = 0;
   let incomeSum = 0;
@@ -193,6 +214,11 @@ export function TransactionsView({
       t.paymentMethod,
       t.responsibility,
     ]);
+    rows.push(...filteredPayments.map((payment) => [
+      `"Pagamento de fatura: ${(workspace.cards.find((card) => card.id === payment.cardId)?.name || 'Cartão de crédito').replace(/"/g, '""')}"`,
+      'pagamento_fatura', payment.amount.toFixed(2), payment.paidDate, payment.paidDate,
+      'paid', 'account', payment.paidBy,
+    ]));
     const csv = [headers.join(';'), ...rows.map((r) => r.join(';'))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -371,7 +397,7 @@ export function TransactionsView({
 
       {/* Lista de Transações (Grade de 3 Zonas Limpa estilo Minhas Finanças) */}
       <div className="mf-card rounded-2xl overflow-hidden">
-        {filtered.length === 0 ? (
+        {entries.length === 0 ? (
           <div className="p-12 text-center space-y-2">
             <div className="w-12 h-12 rounded-full bg-black/20 flex items-center justify-center mx-auto text-slate-400">
               <ListOrdered size={22} />
@@ -385,7 +411,34 @@ export function TransactionsView({
           </div>
         ) : (
           <div className="divide-y divide-white/10">
-            {filtered.map((tx) => {
+            {entries.map((entry) => {
+              if (entry.kind === 'payment') {
+                const { payment } = entry;
+                const account = workspace.accounts.find((item) => item.id === payment.accountId);
+                return (
+                  <div key={payment.id} className="px-4 py-3.5 hover:bg-white/[0.04] transition flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <span className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-purple-600 text-white">
+                        <Landmark size={18} />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs sm:text-sm font-bold text-white truncate">{entry.label}</div>
+                        <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                          {account?.name || 'Conta'} • Fatura {payment.invoiceMonth} • Pagamento
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-xs sm:text-sm font-extrabold text-[#D94332] whitespace-nowrap">-{formatCurrency(payment.amount)}</div>
+                      <div className="text-[11px] text-slate-400 flex items-center justify-end gap-1 mt-0.5">
+                        {formatDateBR(payment.paidDate).slice(0, 5)}
+                        <CheckCircle2 size={13} className="text-[#109868]" aria-label="Pagamento efetuado" />
+                      </div>
+                    </div>
+                  </div>
+                );
+              }
+              const { tx } = entry;
               const cat = workspace.categories.find((c) => c.id === tx.categoryId);
               const subcat = workspace.categories.find(
                 (c) => c.id === tx.subcategoryId
@@ -467,15 +520,17 @@ export function TransactionsView({
                         <span>{formatDateBR(tx.dueDate).slice(0, 5)}</span>
                         <button
                           type="button"
-                          disabled={isPrivateToPartner}
+                          disabled={isPrivateToPartner || tx.paymentMethod === 'credit_card'}
                           onClick={() => onToggleTxStatus(tx)}
                           title={
-                            tx.status === 'paid'
+                            tx.paymentMethod === 'credit_card'
+                              ? 'Situação controlada pelo pagamento da fatura'
+                              : tx.status === 'paid'
                               ? 'Efetivada (clique para pendente)'
                               : 'Pendente (clique para efetivar)'
                           }
                           className={`inline-flex items-center ${
-                            isPrivateToPartner
+                            isPrivateToPartner || tx.paymentMethod === 'credit_card'
                               ? 'opacity-50 cursor-not-allowed'
                               : 'cursor-pointer hover:scale-110 transition'
                           }`}
