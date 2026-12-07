@@ -292,7 +292,7 @@ export function CardTile({
           <div className="font-medium whitespace-nowrap">{formatCurrency(stats.totalLimit)}</div>
         </div>
         <div className="text-center">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Em aberto</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">Comprometido</div>
           <div className="font-medium whitespace-nowrap">{formatCurrency(stats.usedLimit)}</div>
         </div>
         <div className="text-right">
@@ -304,6 +304,9 @@ export function CardTile({
       {/* Barra de uso */}
       <UsageBar variant="card" percent={stats.usagePercent}
         color={stats.usagePercent > 85 ? '#D94332' : card.color} />
+      <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+        Limite comprometido inclui parcelas futuras; a fatura abaixo mostra apenas este mês.
+      </p>
 
       {/* Conta / Fechamento / Vencimento */}
       <div className="mt-4 pt-4 border-t border-dashed border-slate-200 dark:border-white/15 grid grid-cols-3 text-sm">
