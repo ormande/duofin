@@ -63,8 +63,9 @@ export function AuthScreen({ onSuccess }: AuthScreenProps) {
               onChange={(event) => setEmail(event.target.value)} />
           </label>
           <label className="block text-sm text-slate-300">Senha
-            <input type="password" className="mt-1 w-full mf-input rounded-xl p-3 text-white" required minLength={6}
-              value={password} onChange={(event) => setPassword(event.target.value)} />
+            <input type="password" className="mt-1 w-full mf-input rounded-xl p-3 text-white" required
+              value={password} minLength={mode === 'register' ? 6 : 1}
+              onChange={(event) => setPassword(event.target.value)} />
           </label>
           {message && <p role="alert" className="text-sm text-amber-300">{message}</p>}
           <button type="submit" disabled={busy}

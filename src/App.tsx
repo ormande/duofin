@@ -47,8 +47,6 @@ import { AccountsView } from './components/AccountsView';
 import { CategoriesView } from './components/CategoriesView';
 import { BudgetsView } from './components/BudgetsView';
 import { GoalsView } from './components/GoalsView';
-import { CoupleSettingsView } from './components/CoupleSettingsView';
-import { ApprovalsView } from './components/ApprovalsView';
 import { CalendarView } from './components/CalendarView';
 import { TransactionModal } from './components/TransactionModal';
 import { DeleteTransactionModal } from './components/DeleteTransactionModal';
@@ -1156,53 +1154,6 @@ export function App() {
     );
   }
 
-  // Tela de Espera para o 2º Parceiro enquanto o Anfitrião não aprova o Token
-  if (
-    session.role === 'partner' &&
-    session.joinStatus === 'pending_approval' &&
-    !isPartnerRegistered
-  ) {
-    return (
-      <div className="min-h-screen mf-canvas flex items-center justify-center p-4">
-        <div className="mf-card max-w-md w-full p-7 text-center space-y-5">
-          <div className="w-16 h-16 rounded-full bg-[#1877F2]/15 text-[#1877F2] flex items-center justify-center mx-auto">
-            <Clock size={30} />
-          </div>
-          <div className="space-y-1.5">
-            <h2 className="text-lg font-extrabold text-white">
-              Aguardando Aprovação do Anfitrião
-            </h2>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Seu cadastro com o Token da Sala foi enviado! Peça para{' '}
-              <strong className="text-white">{meMember.name}</strong> abrir a aba{' '}
-              <strong className="text-[#1877F2]">Aprovações</strong> ou{' '}
-              <strong className="text-[#1877F2]">Casal & Token</strong> e aprovar sua entrada.
-            </p>
-          </div>
-
-          <div className="flex flex-col gap-2.5 pt-2">
-            <button
-              type="button"
-              onClick={syncFromCloud}
-              className="w-full py-3 rounded-xl btn-vivid-blue text-xs font-extrabold text-white flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <RefreshCw size={15} />
-              Já foi aprovado? Verificar agora
-            </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="w-full py-2.5 rounded-xl mf-card-interactive text-xs font-bold text-slate-300 hover:text-white flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <LogOut size={14} />
-              Sair da conta
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   const currentMember = session.role === 'partner' ? partnerMember : meMember;
 
   // Quantidade de aprovações pendentes
@@ -1717,7 +1668,7 @@ export function App() {
                 </nav>
               </div>
 
-              <div>
+              {systemNavItems.length > 0 && <div>
                 {isSidebarCollapsed ? (
                   <div className="h-px bg-slate-200 dark:bg-white/10 my-2 w-8 mx-auto" />
                 ) : (
@@ -1761,7 +1712,7 @@ export function App() {
                     );
                   })}
                 </nav>
-              </div>
+              </div>}
 
               {/* Seção Tema */}
               <div>
@@ -1913,16 +1864,6 @@ export function App() {
               />
             )}
 
-            {activeTab === 'approvals' && (
-              <ApprovalsView
-                workspace={workspace}
-                sessionRole={session.role}
-                onApprove={handleApproveMovement}
-                onReject={handleRejectMovement}
-                onCancelRequest={handleCancelMovement}
-              />
-            )}
-
             {activeTab === 'budgets' && (
               <BudgetsView
                 workspace={workspace}
@@ -1971,18 +1912,6 @@ export function App() {
               />
             )}
 
-            {activeTab === 'settings' && (
-              <CoupleSettingsView
-                workspace={workspace}
-                sessionRole={session.role}
-                cloudConnected={cloudConnected}
-                onSaveMembers={handleSaveMembers}
-                onUpdateRoomToken={handleUpdateRoomToken}
-                onApprovePartnerJoin={handleApproveMovement}
-                onResetDemoData={handleResetToClean}
-                onForceSync={syncFromCloud}
-              />
-            )}
           </div>
         </main>
       </div>
