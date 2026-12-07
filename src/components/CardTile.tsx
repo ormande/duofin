@@ -305,7 +305,7 @@ export function CardTile({
       <UsageBar variant="card" percent={stats.usagePercent}
         color={stats.usagePercent > 85 ? '#D94332' : card.color} />
       <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-        Parcelas futuras entram no limite apenas no mês da respectiva fatura.
+        Parcelas comprometem o limite desde a compra; recorrências só no mês cobrado.
       </p>
 
       {/* Conta / Fechamento / Vencimento */}

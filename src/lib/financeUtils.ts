@@ -824,8 +824,9 @@ export interface CardInvoiceStats {
  * Calcula o uso de limite do cartão de crédito e dados completos da fatura
  * (Padrão Minhas Finanças — faturas mensais independentes, carry-over de saldo e estornos):
  * - Respeita limite customizado do mês se houver override em cartoes_credito_mes.
- * - Cada parcela ou recorrência compromete o limite no mês da sua fatura.
- * - Faturas futuras não antecipam consumo do limite no mês exibido.
+ * - Compras únicas e parceladas comprometem o limite na data da compra;
+ *   cada pagamento de fatura libera o valor pago.
+ * - Recorrências fixas projetadas só comprometem o limite no mês da cobrança.
  * - Estornos entram como crédito na fatura e liberam limite imediatamente.
  * - Pagamentos de fatura liberam o limite correspondente automaticamente.
  * - Suporta saldo devedor remanescente vindo de pagamentos parciais anteriores.
@@ -864,17 +865,20 @@ export function calculateCardLimitAndInvoice(
     const m = tx.invoiceMonth || tx.dueDate.slice(0, 7);
     const signedAmount = tx.isRefund ? -tx.amount : tx.amount;
 
-    // O limite exibido considera somente faturas até o mês selecionado.
-    // Vale tanto para parcelas quanto para recorrências fixas.
-    if (m > selectedMonth) continue;
+    const purchaseMonth = (tx.purchaseDate || tx.registrationDate).slice(0, 7);
+    if (tx.recurrenceType === 'fixed' ? m > selectedMonth : purchaseMonth > selectedMonth) continue;
     monthChargesMap[m] = (monthChargesMap[m] || 0) + signedAmount;
   }
 
   // Agrupamento de pagamentos efetuados
   const monthPaymentsMap: Record<string, number> = {};
+  const limitPaymentsMap: Record<string, number> = {};
   for (const p of invoicePayments) {
     if (p.cardId === card.id) {
       monthPaymentsMap[p.invoiceMonth] = (monthPaymentsMap[p.invoiceMonth] || 0) + p.amount;
+      if (p.paidDate.slice(0, 7) <= selectedMonth) {
+        limitPaymentsMap[p.invoiceMonth] = (limitPaymentsMap[p.invoiceMonth] || 0) + p.amount;
+      }
     }
   }
 
@@ -883,6 +887,9 @@ export function calculateCardLimitAndInvoice(
     if (cm.cardId === card.id && cm.paidAmount && cm.paidAmount > 0) {
       if (!monthPaymentsMap[cm.month]) {
         monthPaymentsMap[cm.month] = cm.paidAmount;
+        if ((cm.paidDate || `${cm.month}-01`).slice(0, 7) <= selectedMonth) {
+          limitPaymentsMap[cm.month] = cm.paidAmount;
+        }
       }
     }
   }
@@ -903,13 +910,12 @@ export function calculateCardLimitAndInvoice(
 
   const interestAmount = currentMonthEntry?.interestAmount || 0;
 
-  // Consumo no mês exibido: fatura atual e saldos anteriores ainda não pagos.
+  // Compras já realizadas incluem parcelas futuras; cobranças fixas futuras não.
   let usedLimit = 0;
-  const allMonths = new Set([...Object.keys(monthChargesMap), ...Object.keys(monthPaymentsMap)]);
+  const allMonths = new Set([...Object.keys(monthChargesMap), ...Object.keys(limitPaymentsMap)]);
   for (const m of allMonths) {
-    if (m > selectedMonth) continue;
     const charges = monthChargesMap[m] || 0;
-    const paid = monthPaymentsMap[m] || 0;
+    const paid = limitPaymentsMap[m] || 0;
     const openInMonth = Math.max(0, charges - paid);
     usedLimit += openInMonth;
   }
