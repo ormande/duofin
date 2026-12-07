@@ -111,7 +111,8 @@ export function TransactionsView({
             );
 
       if (refMonth !== selectedMonth) return false;
-      if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
+      const displayType = tx.type === 'expense' && tx.isRefund ? 'income' : tx.type;
+      if (typeFilter !== 'all' && displayType !== typeFilter) return false;
       if (statusFilter !== 'all' && tx.status !== statusFilter) return false;
       if (
         categoryFilter !== 'all' &&
@@ -156,15 +157,12 @@ export function TransactionsView({
 
   for (const tx of filtered) {
     const val = getEffectiveTransactionAmount(tx, viewFilter);
-    if (tx.type === 'income') {
-      incomeSum += val;
-      if (tx.status === 'paid') paidSum += val;
-      else pendingSum += val;
-    } else if (tx.type === 'expense') {
-      expenseSum += val;
-      if (tx.status === 'paid') paidSum -= val;
-      else pendingSum -= val;
-    }
+    if (tx.type === 'transfer') continue;
+    const signedAmount = tx.type === 'expense' ? -val : val;
+    if (signedAmount >= 0) incomeSum += signedAmount;
+    else expenseSum += Math.abs(signedAmount);
+    if (tx.status === 'paid') paidSum += signedAmount;
+    else pendingSum += signedAmount;
   }
 
   const netSum =
@@ -187,7 +185,7 @@ export function TransactionsView({
     ];
     const rows = filtered.map((t) => [
       `"${t.description.replace(/"/g, '""')}"`,
-      t.type,
+      t.isRefund ? 'estorno' : t.type,
       t.amount.toFixed(2),
       t.registrationDate,
       t.dueDate,
@@ -395,6 +393,7 @@ export function TransactionsView({
               const acc = workspace.accounts.find((a) => a.id === tx.accountId);
               const card = workspace.cards.find((c) => c.id === tx.cardId);
               const effectiveAmount = getEffectiveTransactionAmount(tx, viewFilter);
+              const signedAmount = tx.type === 'expense' ? -effectiveAmount : effectiveAmount;
               const isPrivateToPartner =
                 tx.responsibility !== 'split' && tx.responsibility !== sessionRole;
 
@@ -455,15 +454,13 @@ export function TransactionsView({
                     <div className="text-right">
                       <div
                         className={`text-xs sm:text-sm font-extrabold whitespace-nowrap ${
-                          tx.type === 'income'
-                            ? 'text-[#109868]'
-                            : tx.type === 'expense'
-                            ? 'text-[#D94332]'
-                            : 'text-[#1877F2]'
+                          tx.type === 'transfer'
+                            ? 'text-[#1877F2]'
+                            : signedAmount >= 0 ? 'text-[#109868]' : 'text-[#D94332]'
                         }`}
                       >
-                        {tx.type === 'expense' ? '-' : '+'}
-                        {formatCurrency(effectiveAmount)}
+                        {signedAmount < 0 ? '-' : '+'}
+                        {formatCurrency(Math.abs(signedAmount))}
                       </div>
 
                       <div className="text-[11px] text-slate-400 flex items-center justify-end gap-1 mt-0.5">

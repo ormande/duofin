@@ -1046,7 +1046,7 @@ export function TransactionModal({
             )}
 
             {/* Categoria / Subcategoria */}
-            {false && type !== 'transfer' && (
+            {type !== 'transfer' && (
               <>
                 <div className={`flex items-center gap-2 py-2 ${rowBorder}`}>
                   <div className="flex-1 min-w-0 pl-1">
