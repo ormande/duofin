@@ -305,7 +305,7 @@ export function CardTile({
       <UsageBar variant="card" percent={stats.usagePercent}
         color={stats.usagePercent > 85 ? '#D94332' : card.color} />
       <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-        Limite comprometido inclui parcelas futuras; a fatura abaixo mostra apenas este mês.
+        Parcelas futuras entram no limite apenas no mês da respectiva fatura.
       </p>
 
       {/* Conta / Fechamento / Vencimento */}

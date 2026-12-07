@@ -824,8 +824,8 @@ export interface CardInvoiceStats {
  * Calcula o uso de limite do cartão de crédito e dados completos da fatura
  * (Padrão Minhas Finanças — faturas mensais independentes, carry-over de saldo e estornos):
  * - Respeita limite customizado do mês se houver override em cartoes_credito_mes.
- * - Compras parceladas consomem o limite total imediatamente na data da compra.
- * - Compras fixas (assinaturas) futuras não travam limite antecipado de 12 meses.
+ * - Cada parcela ou recorrência compromete o limite no mês da sua fatura.
+ * - Faturas futuras não antecipam consumo do limite no mês exibido.
  * - Estornos entram como crédito na fatura e liberam limite imediatamente.
  * - Pagamentos de fatura liberam o limite correspondente automaticamente.
  * - Suporta saldo devedor remanescente vindo de pagamentos parciais anteriores.
@@ -864,10 +864,9 @@ export function calculateCardLimitAndInvoice(
     const m = tx.invoiceMonth || tx.dueDate.slice(0, 7);
     const signedAmount = tx.isRefund ? -tx.amount : tx.amount;
 
-    // Assinaturas fixas além do mês atual não travam limite antecipado
-    if (tx.recurrenceType === 'fixed' && m > selectedMonth) {
-      continue;
-    }
+    // O limite exibido considera somente faturas até o mês selecionado.
+    // Vale tanto para parcelas quanto para recorrências fixas.
+    if (m > selectedMonth) continue;
     monthChargesMap[m] = (monthChargesMap[m] || 0) + signedAmount;
   }
 
@@ -904,10 +903,11 @@ export function calculateCardLimitAndInvoice(
 
   const interestAmount = currentMonthEntry?.interestAmount || 0;
 
-  // Consumo de limite total
+  // Consumo no mês exibido: fatura atual e saldos anteriores ainda não pagos.
   let usedLimit = 0;
   const allMonths = new Set([...Object.keys(monthChargesMap), ...Object.keys(monthPaymentsMap)]);
   for (const m of allMonths) {
+    if (m > selectedMonth) continue;
     const charges = monthChargesMap[m] || 0;
     const paid = monthPaymentsMap[m] || 0;
     const openInMonth = Math.max(0, charges - paid);
