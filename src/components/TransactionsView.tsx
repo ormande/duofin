@@ -418,7 +418,7 @@ export function TransactionsView({
                 return (
                   <div key={payment.id} className="px-4 py-3.5 hover:bg-white/[0.04] transition flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <span className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-purple-600 text-white">
+                      <span className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-purple-600 on-vivid">
                         <Landmark size={18} />
                       </span>
                       <div className="min-w-0">
