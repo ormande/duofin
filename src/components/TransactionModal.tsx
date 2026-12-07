@@ -257,7 +257,7 @@ export function TransactionModal({
 
   // Recurrence / Installment
   const [recurrenceType, setRecurrenceType] = useState<RecurrenceType>('single');
-  const [totalInstallments, setTotalInstallments] = useState<number>(2);
+  const [totalInstallments, setTotalInstallments] = useState('2');
   const [installmentValueMode, setInstallmentValueMode] = useState<'parcel' | 'total'>('parcel');
   const [fixedMonthsCount, setFixedMonthsCount] = useState<number>(12);
   const [isRefund, setIsRefund] = useState(false);
@@ -335,7 +335,7 @@ export function TransactionModal({
       setMyShareAmount(sourceTx.myShareAmount ?? sourceTx.amount / 2);
       setPartnerShareAmount(sourceTx.partnerShareAmount ?? sourceTx.amount / 2);
       setRecurrenceType(duplicatingTransaction ? 'single' : sourceTx.recurrenceType);
-      setTotalInstallments(sourceTx.totalInstallments || 2);
+      setTotalInstallments(String(sourceTx.totalInstallments || 2));
       setInstallmentValueMode('parcel');
       setIsRefund(Boolean(sourceTx.isRefund));
       setIsAdvancePayment(Boolean(sourceTx.isAdvancePayment));
@@ -389,7 +389,7 @@ export function TransactionModal({
       setMyShareAmount(0);
       setPartnerShareAmount(0);
       setRecurrenceType('single');
-      setTotalInstallments(2);
+      setTotalInstallments('2');
       setInstallmentValueMode('parcel');
       setFixedMonthsCount(12);
       setIsRefund(false);
@@ -431,7 +431,7 @@ export function TransactionModal({
   //Valor efetivo de cada parcela quando parcelado
   const count =
     recurrenceType === 'installment'
-      ? Math.max(2, totalInstallments)
+      ? Math.max(2, Math.min(420, Number(totalInstallments) || 2))
       : recurrenceType === 'fixed'
       ? Math.max(2, fixedMonthsCount)
       : 1;
@@ -887,13 +887,17 @@ export function TransactionModal({
                         Nº de parcelas
                       </span>
                       <input
-                        type="number"
-                        min={2}
-                        max={72}
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        maxLength={3}
+                        aria-label="Número de parcelas"
                         value={totalInstallments}
-                        onChange={(e) =>
-                          setTotalInstallments(Math.max(2, Number(e.target.value)))
-                        }
+                        onChange={(e) => {
+                          const digits = e.target.value.replace(/\D/g, '');
+                          setTotalInstallments(digits === '' ? '' : String(Math.min(420, Number(digits))));
+                        }}
+                        onBlur={() => setTotalInstallments(String(Math.max(2, Math.min(420, Number(totalInstallments) || 2))))}
                         className="w-20 mf-input rounded-full px-3 py-1.5 text-sm font-bold text-center text-slate-900 dark:text-white"
                       />
                     </div>

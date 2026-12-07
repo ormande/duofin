@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { AppUserSession, authenticateEmailPassword } from '../lib/supabase';
 import { CoupleMember } from '../types/finance';
-import { LocalBackupButton } from './LocalBackupButton';
 
 interface AuthScreenProps {
   members?: CoupleMember[];
@@ -34,7 +33,6 @@ export function AuthScreen({ onSuccess }: AuthScreenProps) {
 
   return (
     <div className="min-h-screen mf-canvas flex items-center justify-center p-4">
-      <LocalBackupButton />
       <div className="w-full max-w-md mf-card rounded-2xl p-7 shadow-xl">
         <div className="text-center mb-6">
           <img src="/icon.svg" alt="DuoFin" className="w-14 h-14 mx-auto mb-3 rounded-2xl" />

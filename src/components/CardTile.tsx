@@ -309,7 +309,7 @@ export function CardTile({
             backgroundColor: stats.usagePercent > 85 ? '#D94332' : card.color,
           }}
         />
-        <span className="absolute right-3 inset-y-0 flex items-center text-[11px] font-medium text-slate-500 dark:text-slate-300">
+        <span className={`absolute right-3 inset-y-0 flex items-center text-[11px] font-medium ${stats.usagePercent >= 100 ? 'text-white' : 'text-slate-500 dark:text-slate-300'}`}>
           {Math.round(stats.usagePercent)}%
         </span>
       </div>

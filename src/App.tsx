@@ -38,7 +38,7 @@ import {
   upsertAccountMonthBalance,
 } from './lib/financeUtils';
 import { AuthScreen } from './components/AuthScreen';
-import { LocalBackupButton } from './components/LocalBackupButton';
+import { SettingsView } from './components/SettingsView';
 import { DashboardView } from './components/DashboardView';
 import { TransactionsView } from './components/TransactionsView';
 import { CreditCardsView, CardDetailActions } from './components/CreditCardsView';
@@ -1178,7 +1178,9 @@ export function App() {
     { id: 'calendar', label: 'Calendário', icon: CalendarDays },
   ];
 
-  const systemNavItems: { id: string; label: string; icon: typeof Users }[] = [];
+  const systemNavItems: { id: string; label: string; icon: typeof Users }[] = [
+    { id: 'settings', label: 'Configurações', icon: Settings },
+  ];
 
   const handleCopySidebarToken = () => {
     if (!workspace.roomToken) return;
@@ -1375,23 +1377,6 @@ export function App() {
 
   return (
     <div className="h-screen overflow-hidden mf-canvas flex flex-col relative">
-      <LocalBackupButton />
-      <label className="fixed bottom-20 right-4 z-[100] rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-xl cursor-pointer hover:bg-blue-500">
-        Importar backup
-        <input type="file" accept=".json,application/json" className="hidden" onChange={async (event) => {
-          const file = event.target.files?.[0];
-          if (!file) return;
-          try {
-            const restored = await importLegacyBackup(file);
-            setWorkspace(restored);
-            setCloudConnected(true);
-            setToast({ message: `Backup importado: ${restored.accounts.length} contas e ${restored.transactions.length} transações.`, type: 'success' });
-          } catch (error) {
-            setToast({ message: error instanceof Error ? error.message : 'Falha ao importar backup.', type: 'warning' });
-          }
-          event.target.value = '';
-        }} />
-      </label>
       {/* Toast Notification Flutuante */}
       {toast && (
         <div className="fixed top-4 right-4 z-50 animate-modal-panel">
@@ -1909,6 +1894,19 @@ export function App() {
                 onDeleteTag={handleDeleteTag}
                 onSaveAccountCategory={handleSaveAccountCategory}
                 onDeleteAccountCategory={handleDeleteAccountCategory}
+              />
+            )}
+
+            {activeTab === 'settings' && (
+              <SettingsView
+                cloudConnected={cloudConnected}
+                workspace={workspace}
+                onImport={async (file) => {
+                  const restored = await importLegacyBackup(file);
+                  setWorkspace(restored);
+                  setCloudConnected(true);
+                  return restored;
+                }}
               />
             )}
 

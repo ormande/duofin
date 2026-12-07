@@ -153,11 +153,17 @@ export async function authenticateEmailPassword(
 
 export async function importLegacyBackup(file: File): Promise<WorkspaceData> {
   const raw = JSON.parse(await file.text());
-  if (raw?.format !== 'duofin-local-storage-backup-v1') throw new Error('Formato de backup inválido.');
-  const workspaceText = raw.entries?.financas_pro_casal_workspace_v1;
-  if (typeof workspaceText !== 'string') throw new Error('Backup sem dados financeiros.');
-  const workspace = JSON.parse(workspaceText) as WorkspaceData;
-  if (!Array.isArray(workspace.accounts) || !Array.isArray(workspace.transactions)) {
+  let workspace: WorkspaceData;
+  if (raw?.format === 'duofin-personal-backup-v2') {
+    workspace = raw.workspace as WorkspaceData;
+  } else if (raw?.format === 'duofin-local-storage-backup-v1') {
+    const workspaceText = raw.entries?.financas_pro_casal_workspace_v1;
+    if (typeof workspaceText !== 'string') throw new Error('Backup sem dados financeiros.');
+    workspace = JSON.parse(workspaceText) as WorkspaceData;
+  } else {
+    throw new Error('Formato de backup inválido.');
+  }
+  if (!workspace || !Array.isArray(workspace.accounts) || !Array.isArray(workspace.transactions)) {
     throw new Error('Dados financeiros inválidos no backup.');
   }
   const { data: auth } = await supabase.auth.getUser();

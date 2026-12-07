@@ -61,6 +61,13 @@ interface DashboardViewProps {
   onNavigateTab: (tab: string) => void;
 }
 
+function spendingMonth(tx: Transaction, dateFilterMode: 'dueDate' | 'registrationDate'): string {
+  if (tx.paymentMethod === 'credit_card') {
+    return (tx.purchaseDate || tx.registrationDate).slice(0, 7);
+  }
+  return (dateFilterMode === 'dueDate' ? tx.dueDate : tx.registrationDate).slice(0, 7);
+}
+
 export function DashboardView({
   workspace,
   selectedMonth,
@@ -179,14 +186,17 @@ export function DashboardView({
     selectedMonth,
   ]);
 
-  // Transações do mês selecionado
+  // Gastos no cartão pertencem ao mês da compra; a fatura pertence ao mês de vencimento.
   const monthTransactions = workspace.transactions.filter((tx) => {
     if (!doesTransactionMatchView(tx, viewFilter)) return false;
-    if (tx.paymentMethod === 'credit_card' && tx.invoiceMonth && dateFilterMode === 'dueDate') {
-      return tx.invoiceMonth === selectedMonth;
-    }
-    const targetDate = dateFilterMode === 'dueDate' ? tx.dueDate : tx.registrationDate;
-    return targetDate.slice(0, 7) === selectedMonth;
+    return spendingMonth(tx, dateFilterMode) === selectedMonth;
+  });
+  const dueMonthTransactions = workspace.transactions.filter((tx) => {
+    if (!doesTransactionMatchView(tx, viewFilter)) return false;
+    const month = tx.paymentMethod === 'credit_card' && tx.invoiceMonth
+      ? tx.invoiceMonth
+      : tx.dueDate.slice(0, 7);
+    return month === selectedMonth;
   });
 
   let monthIncomePaid = 0;
@@ -267,10 +277,7 @@ export function DashboardView({
     let exp = 0;
     for (const tx of workspace.transactions) {
       if (!doesTransactionMatchView(tx, viewFilter)) continue;
-      const refM =
-        tx.paymentMethod === 'credit_card' && tx.invoiceMonth && dateFilterMode === 'dueDate'
-          ? tx.invoiceMonth
-          : (dateFilterMode === 'dueDate' ? tx.dueDate : tx.registrationDate).slice(0, 7);
+      const refM = spendingMonth(tx, dateFilterMode);
 
       if (refM === mStr) {
         const val = getEffectiveTransactionAmount(tx, viewFilter);
@@ -290,10 +297,11 @@ export function DashboardView({
 
   // Últimas transações e Pendentes
   const sortedMonthTx = [...monthTransactions].sort((a, b) =>
-    b.dueDate.localeCompare(a.dueDate)
+    (b.paymentMethod === 'credit_card' ? b.purchaseDate || b.registrationDate : b.dueDate)
+      .localeCompare(a.paymentMethod === 'credit_card' ? a.purchaseDate || a.registrationDate : a.dueDate)
   );
   const recentTx = sortedMonthTx;
-  const pendingTx = monthTransactions
+  const pendingTx = dueMonthTransactions
     .filter((t) => t.status === 'pending')
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
     .slice();
@@ -698,7 +706,7 @@ export function DashboardView({
                               stats.usagePercent > 85 ? '#D94332' : '#1877F2',
                           }}
                         />
-                        <span className="absolute right-2 text-[9px] font-extrabold text-slate-300">
+                        <span className={`absolute right-2 text-[9px] font-extrabold ${stats.usagePercent >= 100 ? 'text-white' : 'text-slate-700 dark:text-slate-200'}`}>
                           {Math.round(stats.usagePercent)}%
                         </span>
                       </div>
@@ -1095,7 +1103,7 @@ export function DashboardView({
                         </div>
                         <div className="text-[11px] text-slate-400 flex items-center justify-end gap-1">
                           <span>
-                            {tx.dueDate.slice(8, 10)}/{tx.dueDate.slice(5, 7)}
+                            {(tx.paymentMethod === 'credit_card' ? tx.purchaseDate || tx.registrationDate : tx.dueDate).slice(8, 10)}/{(tx.paymentMethod === 'credit_card' ? tx.purchaseDate || tx.registrationDate : tx.dueDate).slice(5, 7)}
                           </span>
                           {tx.status === 'paid' ? (
                             <CheckCircle2 size={12} className="text-[#109868]" />
