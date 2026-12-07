@@ -141,7 +141,7 @@ export function CalendarView({
             paymentMethod: 'credit_card',
             cardId: card.id,
             invoiceMonth: selectedMonth,
-            categoryId: 'cat-moradia',
+            categoryId: '',
             tags: [],
             responsibility: card.owner === 'both' ? 'split' : sessionRole,
             paidBy: sessionRole,

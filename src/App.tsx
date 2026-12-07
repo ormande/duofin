@@ -970,13 +970,11 @@ export function App() {
 
   const handleRecordInvoicePayment = (
     payment: InvoicePayment,
-    debitTx: Transaction,
     months: CreditCardMonth[]
   ) => {
     persistWorkspace({
       ...workspace,
       invoicePayments: [payment, ...workspace.invoicePayments],
-      transactions: [debitTx, ...workspace.transactions],
       creditCardMonths: months,
     });
     setToast({ message: 'Pagamento de fatura registrado!', type: 'success' });

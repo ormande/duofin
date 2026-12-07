@@ -873,7 +873,6 @@ export function applyInvoicePaymentOperation({
   notes,
 }: ApplyPaymentParams): {
   payment: InvoicePayment;
-  accountDebitTx: Transaction;
   updatedCardMonths: CreditCardMonth[];
 } {
   const paymentId = `invpay-${Date.now()}`;
@@ -890,41 +889,6 @@ export function applyInvoicePaymentOperation({
       `Pagamento Fatura ${formatMonthLabel(invoiceMonth)} (${
         paymentType === 'full' ? 'Total' : paymentType === 'partial' ? 'Parcial' : 'Adiantamento'
       })`,
-  };
-
-  // Cria a transação de débito contábil na conta bancária vinculada
-  const accountDebitTx: Transaction = {
-    id: `tx-payinv-${Date.now()}`,
-    description: `Pagamento Fatura ${card.name} (${formatMonthLabel(invoiceMonth)})`,
-    amount: Number(amount.toFixed(2)),
-    type: 'expense',
-    registrationDate: paidDate,
-    dueDate: paidDate,
-    paidDate,
-    status: 'paid',
-    paymentMethod: 'account',
-    accountId,
-    categoryId: 'cat-moradia', // Categoria padrão caso não informada
-    tags: [],
-    responsibility: card.owner === 'both' ? 'split' : paidBy,
-    paidBy,
-    splitMode: 'percentage',
-    mySharePercent: card.owner === 'both' ? 50 : paidBy === 'me' ? 100 : 0,
-    partnerSharePercent: card.owner === 'both' ? 50 : paidBy === 'partner' ? 100 : 0,
-    myShareAmount:
-      card.owner === 'both'
-        ? Number((amount / 2).toFixed(2))
-        : paidBy === 'me'
-        ? Number(amount.toFixed(2))
-        : 0,
-    partnerShareAmount:
-      card.owner === 'both'
-        ? Number((amount / 2).toFixed(2))
-        : paidBy === 'partner'
-        ? Number(amount.toFixed(2))
-        : 0,
-    recurrenceType: 'single',
-    notes: `Quitado via ${paymentType}`,
   };
 
   const nextCardMonths = [...existingCardMonths];
@@ -971,7 +935,6 @@ export function applyInvoicePaymentOperation({
 
   return {
     payment,
-    accountDebitTx,
     updatedCardMonths: nextCardMonths,
   };
 }

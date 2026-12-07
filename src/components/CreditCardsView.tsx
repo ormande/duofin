@@ -49,7 +49,7 @@ interface CreditCardsViewProps {
   sessionRole?: PersonRole;
   onSaveCard: (card: CreditCard, isEdit: boolean, openingInvoice?: number) => void;
   onDeleteCard: (cardId: string) => void;
-  onRecordInvoicePayment: (payment: InvoicePayment, debitTx: Transaction, months: CreditCardMonth[]) => void;
+  onRecordInvoicePayment: (payment: InvoicePayment, months: CreditCardMonth[]) => void;
   onDeleteInvoicePayment: (paymentId: string) => void;
   onOpenNewCardExpense: (cardId?: string) => void;
   onEditTx: (tx: Transaction) => void;
@@ -183,7 +183,7 @@ export function CreditCardsView({
       notes,
     });
 
-    onRecordInvoicePayment(res.payment, res.accountDebitTx, res.updatedCardMonths);
+    onRecordInvoicePayment(res.payment, res.updatedCardMonths);
     setIsPayModalOpen(false);
   };
 

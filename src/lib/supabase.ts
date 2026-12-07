@@ -42,6 +42,15 @@ export function sessionFromUser(user: {
 /** Converte dados legados para uso individual sem descartar lançamentos. */
 export function toPersonalWorkspace(input: WorkspaceData): WorkspaceData {
   const seed = getInitialSeedData();
+  const paymentsById = new Map((input.invoicePayments || []).map((payment) => [payment.id, payment]));
+  const transactions = (input.transactions || []).filter((transaction) => {
+    if (!transaction.id.startsWith('tx-payinv-')) return true;
+    const payment = paymentsById.get(transaction.id.replace(/^tx-payinv-/, 'invpay-'));
+    // Remove apenas o débito gerado pelo app quando o pagamento original está presente.
+    return !payment || transaction.accountId !== payment.accountId ||
+      transaction.paidDate !== payment.paidDate ||
+      Math.abs(transaction.amount - payment.amount) > 0.001;
+  });
   return {
     ...seed,
     ...input,
@@ -51,7 +60,7 @@ export function toPersonalWorkspace(input: WorkspaceData): WorkspaceData {
     members: [{ ...seed.members[0], ...(input.members?.find((m) => m.role === 'me') || {}), role: 'me' }],
     accounts: (input.accounts || []).map((account) => ({ ...account, owner: 'me' })),
     cards: (input.cards || []).map((card) => ({ ...card, owner: 'me' })),
-    transactions: (input.transactions || []).map((transaction) => ({
+    transactions: transactions.map((transaction) => ({
       ...transaction,
       responsibility: 'me',
       paidBy: 'me',
@@ -101,7 +110,9 @@ export async function loadWorkspaceFromCloudOrLocal(): Promise<{
       }
     }
     localStorage.setItem(cacheKey(auth.user.id), JSON.stringify(workspace));
-    return { data: workspace, cloudConnected: true };
+    const removedLegacyDebits = (data.payload as WorkspaceData).transactions?.length !== workspace.transactions.length;
+    const cloudConnected = removedLegacyDebits ? await saveWorkspaceToCloudAndLocal(workspace) : true;
+    return { data: workspace, cloudConnected };
   }
   const cached = localStorage.getItem(cacheKey(auth.user.id));
   return {
