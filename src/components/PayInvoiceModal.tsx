@@ -200,6 +200,7 @@ export function PayInvoiceModal({
             <div className="flex-1">
               <CurrencyInput
                 value={amount}
+                allowSelection
                 onChange={(nextAmount) => {
                   setAmount(nextAmount);
                   if (paymentType === 'full' && nextAmount < invoiceRemaining) setPaymentType('partial');

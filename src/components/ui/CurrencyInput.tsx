@@ -14,6 +14,8 @@ interface CurrencyInputProps {
   bare?: boolean;
   /** Permite alternar o sinal sem liberar valores negativos nos demais campos. */
   allowNegative?: boolean;
+  /** Permite selecionar e substituir todo o valor com Ctrl+A ou toque longo. */
+  allowSelection?: boolean;
 }
 
 /**
@@ -31,6 +33,7 @@ export function CurrencyInput({
   plain = false,
   bare = false,
   allowNegative = false,
+  allowSelection = false,
 }: CurrencyInputProps) {
   const [negativeDraft, setNegativeDraft] = useState(value < 0);
 
@@ -72,6 +75,7 @@ export function CurrencyInput({
   };
 
   const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
+    if (allowSelection) return;
     const len = e.target.value.length;
     requestAnimationFrame(() => {
       try {
@@ -83,6 +87,7 @@ export function CurrencyInput({
   };
 
   const handleClick = (e: React.MouseEvent<HTMLInputElement>) => {
+    if (allowSelection) return;
     const target = e.currentTarget;
     const len = target.value.length;
     try {
