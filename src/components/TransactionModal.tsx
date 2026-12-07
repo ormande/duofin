@@ -659,10 +659,15 @@ export function TransactionModal({
     if (onSaveNew(createdList) === false) return;
 
     if (saveAndContinue || forceKeepOpen) {
-      // Mantém o modal aberto com data, conta/cartão e categoria; limpa apenas descrição e valor
+      // Mantém os dados de contexto, mas cada novo lançamento começa sem recorrência.
+      // Evita repetir parcelas sem que o usuário escolha essa opção novamente.
       setDescription('');
       setAmount(0);
       setNotes('');
+      setRecurrenceType('single');
+      setTotalInstallments('2');
+      setInstallmentValueMode('parcel');
+      setFixedMonthsCount(12);
       setSavedFeedback(true);
       setTimeout(() => setSavedFeedback(false), 2500);
     } else {
