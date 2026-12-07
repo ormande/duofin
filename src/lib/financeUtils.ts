@@ -605,6 +605,26 @@ function accountMoves(workspace: WorkspaceData): AccountMove[] {
 
 /** Impede novos lançamentos que ultrapassem saldo + cheque especial da conta de origem. */
 export function findAccountLimitViolation(before: WorkspaceData, after: WorkspaceData): string | null {
+  const oldTransactions = new Map(before.transactions.map((tx) => [tx.id, tx]));
+  for (const tx of after.transactions) {
+    if (tx.paymentMethod !== 'account' || !['expense', 'transfer'].includes(tx.type)) continue;
+    const old = oldTransactions.get(tx.id);
+    const changed = !old || old.accountId !== tx.accountId || old.amount !== tx.amount ||
+      old.dueDate !== tx.dueDate || old.status !== tx.status || old.paymentMethod !== tx.paymentMethod;
+    if (changed && (!tx.accountId || !after.accounts.some((account) => account.id === tx.accountId))) {
+      return 'Selecione uma conta válida para este lançamento.';
+    }
+  }
+  const oldContributions = new Map(before.goals.flatMap((goal) => (goal.contributions || [])
+    .map((contribution) => [`${goal.id}:${contribution.id}`, contribution] as const)));
+  for (const goal of after.goals) for (const contribution of goal.contributions || []) {
+    const old = oldContributions.get(`${goal.id}:${contribution.id}`);
+    const changed = !old || old.accountId !== contribution.accountId || old.amount !== contribution.amount ||
+      old.date !== contribution.date;
+    if (changed && (!contribution.accountId || !after.accounts.some((account) => account.id === contribution.accountId))) {
+      return 'Escolha uma conta válida para debitar o depósito do objetivo.';
+    }
+  }
   const previous = accountMoves(before);
   const next = accountMoves(after);
   const previousByKey = new Map(previous.map((move) => [move.key, move]));
