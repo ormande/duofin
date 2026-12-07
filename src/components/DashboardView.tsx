@@ -11,7 +11,7 @@ import {
   YAxis,
   CartesianGrid,
 } from 'recharts';
-import { format, subMonths, parseISO, differenceInDays } from 'date-fns';
+import { addMonths, format, subMonths, parseISO, differenceInDays } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import {
   GlobalViewFilter,
@@ -64,7 +64,12 @@ interface DashboardViewProps {
 
 function spendingMonth(tx: Transaction, dateFilterMode: 'dueDate' | 'registrationDate'): string {
   if (tx.paymentMethod === 'credit_card') {
-    return (tx.purchaseDate || tx.registrationDate).slice(0, 7);
+    const purchaseMonth = (tx.purchaseDate || tx.registrationDate).slice(0, 7);
+    // Cada parcela conta uma vez por mês, começando no mês da compra.
+    if ((tx.recurrenceType === 'installment' || tx.recurrenceType === 'fixed') && tx.installmentNumber) {
+      return format(addMonths(parseISO(`${purchaseMonth}-01`), tx.installmentNumber - 1), 'yyyy-MM');
+    }
+    return purchaseMonth;
   }
   return (dateFilterMode === 'dueDate' ? tx.dueDate : tx.registrationDate).slice(0, 7);
 }
