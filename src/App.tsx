@@ -36,6 +36,7 @@ import {
   upsertAccountMonthBalance,
 } from './lib/financeUtils';
 import { AuthScreen } from './components/AuthScreen';
+import { LocalBackupButton } from './components/LocalBackupButton';
 import { DashboardView } from './components/DashboardView';
 import { TransactionsView } from './components/TransactionsView';
 import { CreditCardsView, CardDetailActions } from './components/CreditCardsView';
@@ -1444,6 +1445,7 @@ export function App() {
 
   return (
     <div className="h-screen overflow-hidden mf-canvas flex flex-col relative">
+      <LocalBackupButton />
       {/* Toast Notification Flutuante */}
       {toast && (
         <div className="fixed top-4 right-4 z-50 animate-modal-panel">

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { LocalBackupButton } from './LocalBackupButton';
 import {
   AppUserSession,
   authenticateEmailPassword,
@@ -89,6 +90,7 @@ export function AuthScreen({ members, roomToken, onSuccess }: AuthScreenProps) {
 
   return (
     <div className="min-h-screen mf-canvas flex items-center justify-center p-4">
+      <LocalBackupButton />
       <div className="w-full max-w-md mf-card rounded-2xl p-6 sm:p-8 shadow-xl animate-modal-panel">
         {/* Brand Header */}
         <div className="text-center mb-6">
