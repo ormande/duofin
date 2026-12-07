@@ -64,9 +64,12 @@ interface DashboardViewProps {
 
 function spendingMonth(tx: Transaction, dateFilterMode: 'dueDate' | 'registrationDate'): string {
   if (tx.paymentMethod === 'credit_card') {
+    if (tx.recurrenceType === 'fixed') {
+      return tx.invoiceMonth || tx.dueDate.slice(0, 7);
+    }
     const purchaseMonth = (tx.purchaseDate || tx.registrationDate).slice(0, 7);
     // Cada parcela conta uma vez por mês, começando no mês da compra.
-    if ((tx.recurrenceType === 'installment' || tx.recurrenceType === 'fixed') && tx.installmentNumber) {
+    if (tx.recurrenceType === 'installment' && tx.installmentNumber) {
       return format(addMonths(parseISO(`${purchaseMonth}-01`), tx.installmentNumber - 1), 'yyyy-MM');
     }
     return purchaseMonth;

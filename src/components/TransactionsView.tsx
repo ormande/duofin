@@ -480,7 +480,7 @@ export function TransactionsView({
                         <span className="text-xs sm:text-sm font-bold text-white truncate">
                           {tx.description}
                         </span>
-                        {tx.totalInstallments && tx.totalInstallments > 1 && (
+                        {tx.recurrenceType === 'installment' && tx.totalInstallments && tx.totalInstallments > 1 && (
                           <span className="px-1.5 py-0.5 rounded-md bg-white/10 text-slate-300 text-[10px] font-bold shrink-0">
                             {tx.installmentNumber}/{tx.totalInstallments}
                           </span>
