@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pop } from '../lib/motion';
+import { Collapse, Pop, useIsMobile } from '../lib/motion';
+import { BottomSheet } from './ui/BottomSheet';
 import { useDismissLayer } from '../lib/useDismissLayer';
 import { format, addMonths, subMonths, parseISO } from 'date-fns';
 import {
@@ -43,6 +44,8 @@ interface TopbarProps {
   /** Botão de editar no modo detalhe (omitido quando o usuário não pode editar) */
   onEdit?: () => void;
   onBack?: () => void;
+  /** Título grande da seção na barra do celular */
+  sectionTitle?: string;
   isSidebarCollapsed: boolean;
   member: { name: string; avatarColor?: string };
 }
@@ -187,17 +190,145 @@ function MenuList({
   );
 }
 
+/** Item do menu ⋮ no celular: linha grande; submenus abrem logo abaixo. */
+function SheetMenuItem({
+  entry,
+  menu,
+  onClose,
+  nested = false,
+}: {
+  entry: MenuEntry;
+  menu: TopbarMenuContext;
+  onClose: () => void;
+  nested?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const Icon = entry.icon;
+  const detail = menu.detail?.(entry.id);
+  const disabled = Boolean(entry.pending);
+  return (
+    <div>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => {
+          if (entry.children) return setOpen((v) => !v);
+          if (!entry.checkbox) onClose();
+          menu.run(entry.id);
+        }}
+        className={`btn-square w-full flex items-center gap-3 ${nested ? 'pl-11 pr-4 py-3' : 'px-4 py-3.5'} text-left cursor-pointer active:bg-slate-200/70 dark:active:bg-white/10 transition-colors ${
+          disabled ? 'opacity-40' : ''
+        }`}
+      >
+        {entry.checkbox && <MenuCheckbox checked={menu.checked(entry.id)} />}
+        {Icon && entry.iconColor && (
+          <span
+            className="mf-icon w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-white on-vivid"
+            style={{ backgroundColor: entry.iconColor }}
+          >
+            <Icon size={15} />
+          </span>
+        )}
+        <span className="flex-1 min-w-0">
+          <span
+            className={`block text-[15px] ${nested ? 'font-normal' : 'font-medium'} ${
+              entry.danger ? 'text-[#D94332]' : 'text-slate-900 dark:text-white'
+            }`}
+          >
+            {entry.label}
+          </span>
+          {detail && <span className="block text-xs text-slate-500 dark:text-slate-400 capitalize">{detail}</span>}
+        </span>
+        {entry.children && (
+          <ChevronRight
+            size={17}
+            className="text-slate-400 shrink-0 transition-transform duration-200"
+            style={{ transform: open ? 'rotate(90deg)' : undefined }}
+          />
+        )}
+      </button>
+      {entry.children && (
+        <Collapse open={open}>
+          {entry.children.map((child) => (
+            <SheetMenuItem key={child.id} entry={child} menu={menu} onClose={onClose} nested />
+          ))}
+        </Collapse>
+      )}
+    </div>
+  );
+}
+
+/** Menu ⋮ no celular: folha de ações com grupos arredondados (divisores viram blocos). */
+function SheetMenu({
+  open,
+  onClose,
+  nodes,
+  menu,
+  title,
+}: {
+  open: boolean;
+  onClose: () => void;
+  nodes: MenuNode[];
+  menu: TopbarMenuContext;
+  title?: string;
+}) {
+  const groups: MenuEntry[][] = [[]];
+  for (const node of nodes) {
+    if (node === 'divider') groups.push([]);
+    else groups[groups.length - 1].push(node);
+  }
+  return (
+    <BottomSheet open={open} onClose={onClose} title={title}>
+      <div className="space-y-2.5 pt-1 pb-1">
+        {groups
+          .filter((g) => g.length > 0)
+          .map((group, i) => (
+            <div
+              key={i}
+              className="mx-1 rounded-[18px] overflow-hidden bg-slate-100 dark:bg-[var(--bg-elevated)] divide-y divide-slate-200/70 dark:divide-white/5"
+            >
+              {group.map((entry) => (
+                <SheetMenuItem key={entry.id} entry={entry} menu={menu} onClose={onClose} />
+              ))}
+            </div>
+          ))}
+      </div>
+    </BottomSheet>
+  );
+}
+
 function MonthPicker({
   selectedMonth,
   onChangeMonth,
+  wide = false,
+  compact = false,
 }: {
   selectedMonth: string;
   onChangeMonth: (month: string) => void;
+  /** Só o nome do mês (quando divide a linha com outra pílula) */
+  compact?: boolean;
+  /** Celular: ocupa a largura disponível, com setas maiores para o dedo */
+  wide?: boolean;
 }) {
   const shift = (delta: number) =>
     onChangeMonth(format(addMonths(parseISO(`${selectedMonth}-01`), delta), 'yyyy-MM'));
-  const arrow =
-    'w-7 h-7 rounded-full hover:bg-slate-200 dark:hover:bg-white/10 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer transition shrink-0';
+  const arrow = `${wide ? 'w-9 h-9 mf-press' : 'w-7 h-7'} rounded-full hover:bg-slate-200 dark:hover:bg-white/10 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer transition shrink-0`;
+
+  if (wide) {
+    return (
+      <div className="flex-1 min-w-0 flex items-center justify-between bg-slate-200/70 dark:bg-white/[0.07] rounded-full p-0.5">
+        <button type="button" onClick={() => shift(-1)} className={arrow} aria-label="Mês anterior">
+          <ChevronLeft size={19} />
+        </button>
+        <span className="flex-1 min-w-0 text-[15px] font-semibold text-slate-900 dark:text-white text-center truncate capitalize select-none">
+          {compact ? formatMonthNameOnly(selectedMonth) : formatMonthLabel(selectedMonth)}
+        </span>
+        <button type="button" onClick={() => shift(1)} className={arrow} aria-label="Próximo mês">
+          <ChevronRight size={19} />
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="flex items-center justify-between w-[150px] sm:w-[170px] shrink-0 bg-slate-100 dark:bg-black/30 border border-slate-200 dark:border-white/10 rounded-full p-0.5 sm:p-1 shadow-sm">
@@ -238,10 +369,14 @@ export function Topbar({
   onOpenProfile,
   onEdit,
   onBack,
+  sectionTitle,
   isSidebarCollapsed,
   member,
 }: TopbarProps) {
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
+  const isMobile = useIsMobile();
+  const [sheetOpen, setSheetOpen] = useState(false);
+  useEffect(() => setSheetOpen(false), [configKey]);
   const rootRef = useRef<HTMLDivElement>(null);
 
   // Fecha menus ao trocar de seção/modo
@@ -294,6 +429,130 @@ export function Topbar({
       <MenuList open={openMenu === 'options'} nodes={config.options} menu={menu} onClose={closeMenus} width="w-72" />
     </div>
   );
+
+  /* =========================================================
+     CELULAR (estilo iOS)
+     Linha 1: [←] título grande | extras, ✏️, ⋮, perfil
+     Linha 2: mês (largura toda) + busca + pílula
+     O "+" fica no centro da barra de abas embaixo.
+     ========================================================= */
+  if (isMobile) {
+    const iconBtn =
+      'mf-press w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer text-slate-700 dark:text-white bg-slate-200/70 dark:bg-white/[0.08]';
+    const title = isDetail ? config.title : sectionTitle;
+    const hasRow2 = config.month || config.search || config.toggle;
+    return (
+      <div ref={rootRef} className="w-full">
+        <div className="flex items-center gap-2 h-11">
+          {isDetail && (
+            <button type="button" onClick={onBack} aria-label="Voltar" className={`${iconBtn} -ml-1`}>
+              <ArrowLeft size={20} />
+            </button>
+          )}
+          <h1
+            className={`flex-1 min-w-0 truncate font-bold tracking-tight text-slate-900 dark:text-white ${
+              isDetail ? 'text-[19px]' : 'text-[28px] leading-none'
+            }`}
+          >
+            {title}
+          </h1>
+
+          {config.extraButtons.map((btn) => {
+            const Icon = btn.icon;
+            const isOn = menu.checked(btn.id);
+            return (
+              <button
+                key={btn.id}
+                type="button"
+                disabled={btn.pending}
+                aria-label={btn.label}
+                aria-pressed={isOn || undefined}
+                onClick={() => menu.run(btn.id)}
+                className={`${iconBtn} ${isOn ? '!bg-[#1877F2] !text-white' : ''}`}
+              >
+                <Icon size={17} />
+              </button>
+            );
+          })}
+          {onEdit && (
+            <button type="button" onClick={onEdit} aria-label="Editar" className={iconBtn}>
+              <Pencil size={16} />
+            </button>
+          )}
+          {config.options && config.options.length > 0 && (
+            <button type="button" onClick={() => setSheetOpen(true)} aria-label="Mais opções" className={iconBtn}>
+              <MoreVertical size={18} />
+            </button>
+          )}
+          {!isDetail && (
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              className="mf-press mf-icon w-9 h-9 rounded-full flex items-center justify-center cursor-pointer shrink-0"
+              style={{ backgroundColor: member.avatarColor || '#1877F2' }}
+              aria-label={`Perfil de ${member.name}`}
+            >
+              <span className="text-sm font-bold text-white">{member.name.charAt(0).toUpperCase()}</span>
+            </button>
+          )}
+        </div>
+
+        {hasRow2 && (
+          <div className="flex items-center gap-2 mt-2.5">
+            {config.month && (
+              <MonthPicker selectedMonth={selectedMonth} onChangeMonth={onChangeMonth} wide compact={Boolean(config.toggle)} />
+            )}
+            {config.search && (
+              <div className={`relative ${config.month ? 'w-[42%] shrink-0' : 'flex-1'}`}>
+                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => onSearchChange(e.target.value)}
+                  placeholder="Buscar"
+                  enterKeyHint="search"
+                  className="w-full h-10 pl-9 pr-8 rounded-full bg-slate-200/70 dark:bg-white/[0.07] text-[16px] text-slate-900 dark:text-white placeholder-slate-400 outline-none [&::-webkit-search-cancel-button]:hidden"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => onSearchChange('')}
+                    aria-label="Limpar busca"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-slate-400 cursor-pointer"
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
+            )}
+            {config.toggle && (
+              <label className="flex items-center gap-2 shrink-0 pl-3 pr-1 h-10 rounded-full bg-slate-200/70 dark:bg-white/[0.07]">
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                  {config.toggle.label}
+                </span>
+                <AppSwitch
+                  checked={toggleChecked}
+                  disabled={config.toggle.pending}
+                  onChange={(value) => onToggleChange(config.toggle!.id, value)}
+                  color="#1877F2"
+                />
+              </label>
+            )}
+          </div>
+        )}
+
+        {config.options && (
+          <SheetMenu
+            open={sheetOpen}
+            onClose={() => setSheetOpen(false)}
+            nodes={config.options}
+            menu={menu}
+            title={title}
+          />
+        )}
+      </div>
+    );
+  }
 
   /* =========================================================
      MODO DETALHE (ex.: Detalhes do cartão)

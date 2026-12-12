@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { format, addMonths, subMonths, parseISO } from 'date-fns';
+import { format, addMonths, subMonths, parseISO, getDaysInMonth, setDate } from 'date-fns';
+import { CopyField, CopyPreviousTxModal } from './CopyPreviousTxModal';
+import { matchesSearch, normalizeSearch } from '../lib/search';
 import {
   BankAccount,
   Category,
@@ -165,7 +167,13 @@ interface TransactionModalProps {
     scope: SeriesEditScope
   ) => boolean | void;
   onSaveCategory?: (cat: Category, isEdit: boolean) => void;
+  /** Lançamentos já existentes: viram sugestões ao digitar a descrição de um lançamento novo. */
+  history?: Transaction[];
 }
+
+const NO_HISTORY: Transaction[] = [];
+/** Descrição sem o sufixo de parcela, ex.: "Celular (3/10)" → "Celular". */
+const baseDescription = (d: string) => d.replace(/\s*\(\d+\/\d+\)$/, '').trim();
 
 export function TransactionModal({
   isOpen,
@@ -187,6 +195,7 @@ export function TransactionModal({
   onSaveNew,
   onSaveEdit,
   onSaveCategory,
+  history = NO_HISTORY,
 }: TransactionModalProps) {
   const todayStr = format(new Date(), 'yyyy-MM-dd');
   // Regra estrita: Apenas contas ativas e cartões do usuário logado ou do casal (NUNCA privados do parceiro)
@@ -284,6 +293,11 @@ export function TransactionModal({
   // Escopo de edição para séries
   const [seriesEditScope, setSeriesEditScope] = useState<SeriesEditScope>('only_this');
 
+  // Sugestões de lançamentos anteriores (só em lançamento novo)
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const [suggestIndex, setSuggestIndex] = useState(-1);
+  const [copySource, setCopySource] = useState<Transaction | null>(null);
+
   const parentCategories = categories.filter(
     (c) => c.type === (type === 'income' ? 'income' : 'expense') && !c.parentId
   );
@@ -310,6 +324,8 @@ export function TransactionModal({
     setSavedFeedback(false);
     setInlineCatMode(null);
     setStatusTouched(false);
+    setSuggestOpen(false);
+    setCopySource(null);
 
     const sourceTx = editingTransaction || duplicatingTransaction;
     if (sourceTx) {
@@ -838,6 +854,71 @@ export function TransactionModal({
 
   const canSave = description.trim().length > 0 && amount > 0;
 
+  const isNewTx = !editingTransaction && !duplicatingTransaction;
+  // Um item por nome (o mais recente), do mesmo tipo do lançamento, que combine com o que foi digitado
+  const suggestions = useMemo(() => {
+    const q = description.trim();
+    if (!isNewTx || normalizeSearch(q).length < 2) return [];
+    const seen = new Set<string>();
+    const out: Transaction[] = [];
+    const sorted = [...history]
+      .filter((t) => t.type === type && !t.isRefund)
+      .sort((a, b) => (b.registrationDate || b.dueDate).localeCompare(a.registrationDate || a.dueDate));
+    for (const t of sorted) {
+      const name = baseDescription(t.description);
+      const key = normalizeSearch(name);
+      if (!key || seen.has(key) || !matchesSearch(q, name)) continue;
+      if (key === normalizeSearch(q)) continue; // já digitou o nome inteiro
+      seen.add(key);
+      out.push(t);
+      if (out.length >= 6) break;
+    }
+    return out;
+  }, [description, history, type, isNewTx]);
+  const showSuggestions = suggestOpen && suggestions.length > 0;
+
+  const pickSuggestion = (tx: Transaction) => {
+    setDescription(baseDescription(tx.description));
+    setSuggestOpen(false);
+    setSuggestIndex(-1);
+    setCopySource(tx);
+  };
+
+  const applyCopy = (tx: Transaction, fields: CopyField[]) => {
+    const has = (f: CopyField) => fields.includes(f);
+    if (has('amount')) setAmount(tx.amount);
+    if (has('category')) {
+      setCategoryId(tx.categoryId);
+      setSubcategoryId(tx.subcategoryId || '');
+    }
+    if (has('payment')) {
+      if (tx.paymentMethod === 'credit_card') {
+        if (availableCards.some((c) => c.id === tx.cardId)) {
+          setPaymentMethod('credit_card');
+          setCardId(tx.cardId!);
+        }
+      } else if (availableAccounts.some((a) => a.id === tx.accountId)) {
+        setPaymentMethod(tx.paymentMethod);
+        setAccountId(tx.accountId!);
+        if (tx.destinationAccountId && availableAccounts.some((a) => a.id === tx.destinationAccountId)) {
+          setDestinationAccountId(tx.destinationAccountId);
+        }
+      }
+    }
+    if (has('tags')) setSelectedTags((tx.tags || []).filter((id) => tags.some((t) => t.id === id)));
+    if (has('notes')) setNotes(tx.notes || '');
+    if (has('recurrence')) {
+      setRecurrenceType(tx.recurrenceType);
+      if (tx.recurrenceType === 'installment') setTotalInstallments(String(tx.totalInstallments || 2));
+    }
+    if (has('dueDay')) {
+      const base = parseISO(dueDate);
+      const day = Math.min(parseISO(tx.dueDate).getDate(), getDaysInMonth(base));
+      setDueDate(format(setDate(base, day), 'yyyy-MM-dd'));
+    }
+    setCopySource(null);
+  };
+
   return (
     <AppModal
       isOpen={isOpen}
@@ -977,7 +1058,30 @@ export function TransactionModal({
                 type="text"
                 required
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                onChange={(e) => {
+                  setDescription(e.target.value);
+                  setSuggestOpen(true);
+                  setSuggestIndex(-1);
+                }}
+                onFocus={() => setSuggestOpen(true)}
+                onBlur={() => setSuggestOpen(false)}
+                onKeyDown={(e) => {
+                  if (!showSuggestions) return;
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setSuggestIndex((i) => (i + 1) % suggestions.length);
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setSuggestIndex((i) => (i <= 0 ? suggestions.length - 1 : i - 1));
+                  } else if (e.key === 'Enter' && suggestIndex >= 0) {
+                    e.preventDefault();
+                    pickSuggestion(suggestions[suggestIndex]);
+                  } else if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    setSuggestOpen(false);
+                  }
+                }}
+                autoComplete="off"
                 placeholder={
                   isCardExpense
                     ? 'Descrição (Ex: Compra Amazon, Uber...)'
@@ -990,6 +1094,49 @@ export function TransactionModal({
                 className="w-full bg-transparent outline-none text-sm font-semibold text-slate-900 dark:text-white placeholder-slate-400 py-1 pl-0.5"
               />
             </FormRow>
+            <Collapse open={showSuggestions}>
+              <div role="listbox" aria-label="Lançamentos anteriores" className={`pb-2 ${rowBorder}`}>
+                <div className="px-1 pb-1 text-[11px] font-semibold text-slate-400">Lançamentos anteriores</div>
+                {suggestions.map((tx, i) => {
+                  const cat = categories.find((c) => c.id === (tx.subcategoryId || tx.categoryId));
+                  const where =
+                    tx.paymentMethod === 'credit_card'
+                      ? cards.find((c) => c.id === tx.cardId)?.name
+                      : accounts.find((a) => a.id === tx.accountId)?.name;
+                  return (
+                    <button
+                      key={tx.id}
+                      type="button"
+                      role="option"
+                      aria-selected={i === suggestIndex}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => pickSuggestion(tx)}
+                      className={`w-full flex items-center gap-3 px-2 py-2 rounded-xl text-left cursor-pointer transition ${
+                        i === suggestIndex ? 'bg-slate-100 dark:bg-white/10' : 'hover:bg-slate-100 dark:hover:bg-white/5'
+                      }`}
+                    >
+                      <span
+                        className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-white"
+                        style={{ backgroundColor: cat?.color || '#94A3B8' }}
+                      >
+                        <DynamicIcon name={cat?.icon || 'Tag'} size={15} />
+                      </span>
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-sm font-semibold text-slate-900 dark:text-white truncate">
+                          {baseDescription(tx.description)}
+                        </span>
+                        <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {[cat?.name, where, format(parseISO(tx.dueDate), 'dd/MM/yyyy')].filter(Boolean).join(' · ')}
+                        </span>
+                      </span>
+                      <span className="text-xs font-bold text-slate-700 dark:text-slate-200 tabular-nums shrink-0">
+                        {formatCurrency(tx.amount)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </Collapse>
 
 
             {/* Categoria / Subcategoria */}
@@ -1466,6 +1613,15 @@ export function TransactionModal({
 
       </form>
 
+      <CopyPreviousTxModal
+        source={copySource}
+        onClose={() => setCopySource(null)}
+        onApply={applyCopy}
+        categories={categories}
+        accounts={accounts}
+        cards={cards}
+        tags={tags}
+      />
       <IconPickerDialog
         isOpen={iconPickerOpen}
         onClose={() => setIconPickerOpen(false)}

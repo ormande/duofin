@@ -72,7 +72,7 @@ export function SettingsView({ cloudConnected, workspace, onImport, userName, on
   return (
     <div className="max-w-2xl mx-auto space-y-5 pb-8">
       <div>
-        <h2 className="mf-page-title text-xl font-extrabold text-slate-900 dark:text-white">Configurações</h2>
+        <h2 className="max-lg:hidden mf-page-title text-xl font-extrabold text-slate-900 dark:text-white">Configurações</h2>
         <p className="text-sm text-slate-500 dark:text-slate-400">Perfil, aparência, backup e sincronização dos seus dados.</p>
       </div>
       <section className="mf-card rounded-2xl p-5">

@@ -221,3 +221,68 @@ export function Pop({
     </div>
   );
 }
+
+/** True abaixo de 1024 px (celular e tablet em pé): o app troca para o layout de celular. */
+export function useIsMobile(breakpoint = 1024) {
+  const query = `(max-width: ${breakpoint - 1}px)`;
+  const [isMobile, setIsMobile] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia(query).matches
+  );
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, [query]);
+  return isMobile;
+}
+
+/**
+ * Arrastar uma folha para baixo para fechar (como no iOS).
+ * Passe `handlers` na alça/cabeçalho e `ref` no painel. Soltar depois de ~110 px
+ * (ou com um puxão rápido) fecha; antes disso a folha volta ao lugar.
+ */
+export function useSheetDrag<T extends HTMLElement>(onClose: () => void, enabled = true) {
+  const ref = useRef<T>(null);
+  const start = useRef<{ y: number; t: number } | null>(null);
+  const delta = useRef(0);
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (!enabled || e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('button, input, select, textarea, a')) return;
+    start.current = { y: e.clientY, t: performance.now() };
+    delta.current = 0;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    const el = ref.current;
+    if (!start.current || !el) return;
+    // Para cima resiste (borracha); para baixo acompanha o dedo
+    const raw = e.clientY - start.current.y;
+    delta.current = raw < 0 ? raw / 6 : raw;
+    el.style.transition = 'none';
+    el.style.transform = `translate3d(0, ${delta.current}px, 0)`;
+  };
+  const onPointerUp = () => {
+    const el = ref.current;
+    if (!start.current || !el) return;
+    const elapsed = performance.now() - start.current.t;
+    const velocity = delta.current / Math.max(1, elapsed);
+    start.current = null;
+    if (delta.current > 110 || (delta.current > 30 && velocity > 0.6)) {
+      // Já saiu da tela pelo arraste: a animação de saída não deve recomeçar do topo
+      el.dataset.dragClosed = 'true';
+      el.style.transition = `transform 200ms ${EASE_S}`;
+      el.style.transform = 'translate3d(0, 100%, 0)';
+      window.setTimeout(onClose, 120);
+    } else {
+      el.style.transition = 'transform 260ms cubic-bezier(0.32, 0.72, 0, 1)';
+      el.style.transform = '';
+    }
+  };
+  return {
+    ref,
+    handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp },
+  };
+}

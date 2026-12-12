@@ -177,7 +177,7 @@ export function CardDetailsPage({
                 key={label}
                 type="button"
                 onClick={onClick}
-                className="rounded-2xl bg-slate-200/60 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 transition px-2 py-3 flex flex-col items-center justify-center gap-2 text-center cursor-pointer"
+                className="btn-square mf-press rounded-2xl bg-slate-200/60 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 transition px-2 py-3 flex flex-col items-center justify-center gap-2 text-center cursor-pointer"
               >
                 <Icon size={16} className="text-[#0E8C8C]" />
                 <span className="text-[11px] text-slate-700 dark:text-slate-200 truncate w-full font-medium text-center">

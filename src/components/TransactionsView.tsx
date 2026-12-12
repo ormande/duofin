@@ -635,24 +635,25 @@ export function TransactionsView({
         <div className="grid grid-cols-4 gap-1 bg-slate-100 dark:bg-black/20 p-1 rounded-xl">
           {(
             [
-              { id: 'expense', label: 'Despesas', icon: ArrowDownCircle, vivid: 'btn-vivid-crimson' },
-              { id: 'income', label: 'Receitas', icon: ArrowUpCircle, vivid: 'btn-vivid-emerald' },
-              { id: 'transfer', label: 'Transferências', icon: ArrowLeftRight, vivid: 'btn-vivid-amber' },
-              { id: 'all', label: 'Extrato', icon: ListOrdered, vivid: 'btn-vivid-blue' },
+              { id: 'expense', label: 'Despesas', short: 'Despesas', icon: ArrowDownCircle, vivid: 'btn-vivid-crimson' },
+              { id: 'income', label: 'Receitas', short: 'Receitas', icon: ArrowUpCircle, vivid: 'btn-vivid-emerald' },
+              { id: 'transfer', label: 'Transferências', short: 'Transf.', icon: ArrowLeftRight, vivid: 'btn-vivid-amber' },
+              { id: 'all', label: 'Extrato', short: 'Extrato', icon: ListOrdered, vivid: 'btn-vivid-blue' },
             ] as const
-          ).map(({ id, label, icon: Icon, vivid }) => (
+          ).map(({ id, label, short, icon: Icon, vivid }) => (
             <button
               key={id}
               type="button"
               onClick={() => setTypeFilter(id)}
-              className={`py-2 px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              className={`py-2 px-1 sm:px-2.5 rounded-lg text-[13px] sm:text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 typeFilter === id
                   ? `${vivid} on-vivid`
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <Icon size={14} />
-              <span className="truncate">{label}</span>
+              <Icon size={14} className="hidden sm:block shrink-0" />
+              <span className="truncate sm:hidden">{short}</span>
+              <span className="truncate hidden sm:inline">{label}</span>
             </button>
           ))}
         </div>

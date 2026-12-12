@@ -1,4 +1,5 @@
 import { Pop } from './lib/motion';
+import { MobileTabBar } from './components/MobileTabBar';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { format, addMonths, subMonths, parseISO } from 'date-fns';
 import {
@@ -121,6 +122,19 @@ const THEME_STORAGE_KEY = 'financas_pro_casal_theme';
 const OVERDRAFT_STORAGE_KEY = 'kofre_include_overdraft_in_totals';
 const SIDEBAR_COLLAPSED_KEY = 'duofin_sidebar_collapsed';
 
+/** Título grande da barra de cima no celular, por seção. */
+const MOBILE_SECTION_TITLES: Record<string, string> = {
+  dashboard: 'Resumo',
+  accounts: 'Contas',
+  transactions: 'Transações',
+  cards: 'Cartões',
+  budgets: 'Orçamentos',
+  goals: 'Objetivos',
+  categories: 'Categorias',
+  calendar: 'Calendário',
+  settings: 'Configurações',
+};
+
 export function App() {
   const [session, setSession] = useState<AppUserSession | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -162,6 +176,8 @@ export function App() {
 
   // Topbar e Opções (Arte do Canva / Minhas Finanças)
   const [accountSearchQuery, setAccountSearchQuery] = useState('');
+  // Celular: a barra de cima ganha uma sombra fina quando o conteúdo rola por baixo
+  const [headerScrolled, setHeaderScrolled] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
   // Transações: sub-aba (Despesas/Receitas/Transferências/Extrato), ordenação e gatilhos vindos da topbar
@@ -280,7 +296,6 @@ export function App() {
   const [isReorderModalOpen, setIsReorderModalOpen] = useState(false);
 
   // Mobile Left Navigation Drawer & FAB Speed Dial
-  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
 
   // Floating Toast Notification
   const [toast, setToast] = useState<{
@@ -310,7 +325,9 @@ export function App() {
     }
     // Favicon e cor da barra do navegador acompanham o tema do app.
     // (O ícone do app instalado é fixo: o sistema não troca por tema.)
-    document.getElementById('app-favicon')?.setAttribute('href', theme === 'light' ? '/icon.svg' : '/favicon-dark.svg');
+    document.getElementById('app-favicon')?.setAttribute('href', theme === 'light' ? '/icon.svg?v=2' : '/favicon-dark.svg?v=2');
+    // Cor da barra do navegador / status bar do celular acompanha o tema do app
+    document.getElementById('theme-color')?.setAttribute('content', theme === 'light' ? '#F5F7FA' : '#0C0E11');
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#F5F7FA' : '#0C0E11');
     try {
       localStorage.setItem(THEME_STORAGE_KEY, theme);
@@ -1211,10 +1228,10 @@ export function App() {
   };
 
   return (
-    <div className="h-screen overflow-hidden mf-canvas flex flex-col relative">
+    <div className="h-screen h-dvh overflow-hidden mf-canvas flex flex-col relative">
       {/* Toast Notification Flutuante */}
       {shownToast && (
-        <Pop open={Boolean(toast)} origin="top right" className="fixed top-4 right-4 z-50">
+        <Pop open={Boolean(toast)} origin="top center" className="fixed top-[calc(var(--safe-top)+12px)] inset-x-4 sm:inset-x-auto sm:right-4 z-[10000] flex justify-center sm:block">
           <div
             className={`px-4 py-3 rounded-full shadow-xl flex items-center gap-2.5 text-xs font-bold border ${
               shownToast.type === 'success'
@@ -1244,7 +1261,10 @@ export function App() {
       {/* =========================================================
           TOPBAR ÚNICA E DINÂMICA (muda conforme a seção — ver lib/topbarConfig.ts)
          ========================================================= */}
-      <header className="shrink-0 relative top-0 z-40 mf-topbar px-3 sm:px-6 py-2.5 w-full">
+      <header
+        data-scrolled={headerScrolled}
+        className="shrink-0 relative top-0 z-40 mf-topbar px-4 sm:px-6 py-2.5 w-full"
+      >
         <Topbar
           config={topbarConfig}
           configKey={topbarKey}
@@ -1261,13 +1281,8 @@ export function App() {
                 : false
           }
           onToggleChange={handleTopbarToggle}
-          onOpenSidebar={() => {
-            if (window.innerWidth < 1024) {
-              setIsMobileDrawerOpen(true);
-            } else {
-              toggleSidebarCollapsed();
-            }
-          }}
+          onOpenSidebar={toggleSidebarCollapsed}
+          sectionTitle={MOBILE_SECTION_TITLES[activeTab] || ''}
           onOpenProfile={() => setIsProfileModalOpen(true)}
           onEdit={
             activeCardDetail?.actions.canEdit ? activeCardDetail.actions.onEditCard : undefined
@@ -1521,10 +1536,16 @@ export function App() {
       {/* =========================================================
           CONTEÚDO PRINCIPAL
          ========================================================= */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-0 max-w-full overflow-x-hidden overflow-y-auto pb-20 lg:pb-8">
+      <div
+        className="mf-mobile-scroll flex-1 flex flex-col min-w-0 min-h-0 max-w-full overflow-x-hidden overflow-y-auto pb-20 lg:pb-8"
+        onScroll={(e) => {
+          const scrolled = e.currentTarget.scrollTop > 4;
+          if (scrolled !== headerScrolled) setHeaderScrolled(scrolled);
+        }}
+      >
 
         {/* Área Principal com Transição Suave de Slide (.animate-screen-slide) */}
-        <main className="px-3 sm:px-6 pt-4 flex-1 w-full min-w-0">
+        <main className="px-4 sm:px-6 pt-3 lg:pt-4 flex-1 w-full min-w-0">
           <div key={activeTab} className="animate-screen-slide">
             {activeTab === 'dashboard' && (
               <DashboardView
@@ -1737,118 +1758,26 @@ export function App() {
       </div>
     </div>
 
-      {/* =========================================================
-          GAVETA LATERAL ESQUERDA MOBILE (Navigation Drawer)
-         ========================================================= */}
-      {isMobileDrawerOpen && (
-        <div
-          className="lg:hidden fixed inset-0 z-50 modal-backdrop flex"
-          onClick={() => setIsMobileDrawerOpen(false)}
-        >
-          <div
-            className="w-72 max-w-[82vw] h-full bg-white dark:bg-[var(--bg-elevated)] border-r border-slate-200 dark:border-slate-700/80 p-4 flex flex-col justify-between overflow-y-auto animate-drawer-right shadow-2xl rounded-r-[24px]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="space-y-4">
-              {/* Header do Usuário na Gaveta */}
-              <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-700">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    className="mf-icon w-10 h-10 rounded-full on-vivid text-white flex items-center justify-center font-extrabold text-sm shrink-0"
-                    style={{ backgroundColor: currentMember.avatarColor }}
-                  >
-                    {currentMember.name.charAt(0).toUpperCase()}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
-                      {currentMember.name}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {session.email}
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsMobileDrawerOpen(false)}
-                  className="p-1.5 rounded-lg bg-slate-100 dark:bg-white/5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-
-              {/* Links de Navegação */}
-              <nav className="space-y-1">
-                {[...mainNavItems, ...planNavItems, ...analysisNavItems, ...systemNavItems].map((item) => {
-                  const Icon = item.icon;
-                  const active = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveTab(item.id);
-                        setIsMobileDrawerOpen(false);
-                      }}
-                      className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-[#1877F2] on-vivid text-white shadow-sm'
-                          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <Icon
-                          size={17}
-                          className={active ? 'on-vivid text-white' : 'text-slate-500 dark:text-slate-400'}
-                        />
-                        <span>{item.label}</span>
-                      </div>
-                      {'badge' in item && typeof item.badge === 'number' && item.badge > 0 ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#D94332] on-vivid text-white">
-                          {item.badge}
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-
-            {/* Rodapé Gaveta Mobile: Tema Dark/Light + Sair */}
-            <div className="pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2">
-              <button
-                type="button"
-                onClick={toggleTheme}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between cursor-pointer"
-              >
-                <span className="flex items-center gap-2">
-                  {theme === 'dark' ? (
-                    <Sun size={15} className="text-[#F0B400]" />
-                  ) : (
-                    <Moon size={15} className="text-[#1877F2]" />
-                  )}
-                  <span>Tema do sistema:</span>
-                </span>
-                <span className="text-slate-900 dark:text-white font-extrabold">
-                  {theme === 'dark' ? 'Modo Escuro' : 'Modo Claro'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#D94332]/15 text-[#D94332] text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <LogOut size={15} />
-                <span>Sair da conta</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-
+      {/* Barra de abas do celular (Resumo, Transações, +, Cartões, Mais) */}
+      <MobileTabBar
+        activeTab={activeTab}
+        onNavigate={(tab) => {
+          if (tab === activeTab && activeTab === 'cards' && activeCardDetail) activeCardDetail.actions.onBack();
+          setActiveTab(tab);
+        }}
+        plus={topbarConfig.plus}
+        onRunAction={runTopbarAction}
+        moreItems={[
+          { id: 'accounts', label: 'Contas', icon: Landmark },
+          ...planNavItems,
+          { id: 'categories', label: 'Categorias', icon: Tags },
+          { id: 'calendar', label: 'Calendário', icon: CalendarDays },
+          ...systemNavItems,
+        ]}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onLogout={handleLogout}
+      />
 
       {/* Modal "Meu perfil" (o mesmo em todas as seções) */}
       <ProfileModal
@@ -1888,6 +1817,7 @@ export function App() {
         onSaveNew={handleSaveNewTransactions}
         onSaveEdit={handleSaveEditedTransaction}
         onSaveCategory={handleSaveCategory}
+        history={workspace.transactions}
       />
 
       {/* Modal de Exclusão de Lançamento (com as 3 opções de série/parcela) */}

@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef } from 'react';
-import { usePresence } from '../../lib/motion';
+import { useIsMobile, usePresence, useSheetDrag } from '../../lib/motion';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
@@ -57,8 +57,12 @@ export function AppModal({
     };
   }, [isOpen, onClose, titleId]);
 
+  // No celular o modal vira uma folha que sobe de baixo e fecha arrastando para baixo
+  const isSheet = useIsMobile(640);
+  const drag = useSheetDrag<HTMLDivElement>(onClose, isSheet && isOpen);
+
   // Mantém o modal montado durante a animação de saída, com o último conteúdo
-  const { mounted, closing } = usePresence(isOpen);
+  const { mounted, closing } = usePresence(isOpen, isSheet ? 220 : undefined);
   const last = useRef({ title, subtitle, children, headerRight });
   if (isOpen) last.current = { title, subtitle, children, headerRight };
   const shown = last.current;
@@ -67,7 +71,9 @@ export function AppModal({
 
   const modalNode = (
     <div
-      className={`fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 bg-slate-950/75 overflow-y-auto ${
+      className={`fixed inset-0 z-[9999] flex justify-center bg-slate-950/75 ${
+        isSheet ? 'items-end p-0 pt-[calc(var(--safe-top)+12px)] overflow-hidden' : 'items-center p-3 sm:p-6 overflow-y-auto'
+      } ${
         closing ? 'animate-backdrop-out' : 'animate-backdrop-in'
       }`}
       onMouseDown={(e) => {
@@ -75,16 +81,29 @@ export function AppModal({
       }}
     >
       <div
+        ref={drag.ref}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`w-full ${MAX_WIDTH_CLASSES[maxWidth]} bg-white dark:bg-[var(--bg-surface)] rounded-[24px] overflow-hidden shadow-2xl border border-slate-200/80 dark:border-white/10 ${
-          closing ? 'animate-modal-panel-out' : 'animate-modal-panel'
-        } flex flex-col max-h-[90vh] my-auto`}
+        className={`w-full bg-white dark:bg-[var(--bg-surface)] overflow-hidden shadow-2xl border border-slate-200/80 dark:border-white/10 flex flex-col ${
+          isSheet
+            ? `rounded-t-[28px] max-h-full ${closing ? 'mf-sheet-out' : 'mf-sheet-in'}`
+            : `${MAX_WIDTH_CLASSES[maxWidth]} rounded-[24px] max-h-[90vh] my-auto ${closing ? 'animate-modal-panel-out' : 'animate-modal-panel'}`
+        }`}
         onMouseDown={(e) => e.stopPropagation()}
       >
+        {isSheet && (
+          <div className="shrink-0 pt-2 flex justify-center touch-none cursor-grab" {...drag.handlers}>
+            <div className="mf-sheet-handle" />
+          </div>
+        )}
         {/* Header no padrão Minhas Finanças: X na esquerda, Título e ação na direita */}
-        <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-slate-200/60 dark:border-white/10 shrink-0 bg-white dark:bg-[var(--bg-surface)]">
+        <div
+          className={`flex items-center justify-between px-5 sm:px-6 border-b border-slate-200/60 dark:border-white/10 shrink-0 bg-white dark:bg-[var(--bg-surface)] ${
+            isSheet ? 'pt-1.5 pb-3 touch-none' : 'py-4'
+          }`}
+          {...(isSheet ? drag.handlers : {})}
+        >
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -115,7 +134,10 @@ export function AppModal({
         </div>
 
         {/* Corpo rolável com scroll suave */}
-        <div className="p-5 sm:p-6 overflow-y-auto modal-panel-scroll flex-1 bg-white dark:bg-[var(--bg-surface)]">
+        <div
+          className="p-5 sm:p-6 overflow-y-auto overscroll-contain modal-panel-scroll flex-1 bg-white dark:bg-[var(--bg-surface)]"
+          style={isSheet ? { paddingBottom: 'calc(var(--safe-bottom) + 20px)' } : undefined}
+        >
           {shown.children}
         </div>
       </div>

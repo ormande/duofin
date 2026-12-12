@@ -314,18 +314,26 @@ html.light .mf-sidebar {
   }
 }
 
-/* Topbar: Azul Sólido no Mobile (igual ao Minhas Finanças) e Vidro Fosco no Desktop */
+/* Topbar: no celular é a "barra de título grande" do iOS (fundo da tela, sem contorno,
+   sombra fina só quando o conteúdo rola por baixo); no desktop, vidro fosco */
 .mf-topbar {
-  background-color: #1877F2;
-  color: #FFFFFF;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.15);
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  box-shadow: none;
+  transition: box-shadow 200ms var(--ease-s);
 }
-
-/* No celular a barra é azul sólida: menu, nome do app, nuvem e subtítulo ficam brancos em qualquer tema */
 @media (max-width: 1023.98px) {
-  .mf-topbar .topbar-on-blue,
-  .mf-topbar .topbar-on-blue * {
-    color: #FFFFFF !important;
+  .mf-topbar {
+    padding-top: calc(var(--safe-top) + 6px) !important;
+    padding-bottom: 10px !important;
+    padding-left: calc(var(--safe-left) + 16px) !important;
+    padding-right: calc(var(--safe-right) + 16px) !important;
+  }
+  .mf-topbar[data-scrolled='true'] {
+    box-shadow: 0 0.5px 0 rgba(255, 255, 255, 0.08), 0 6px 18px rgba(0, 0, 0, 0.22);
+  }
+  html.light .mf-topbar[data-scrolled='true'] {
+    box-shadow: 0 0.5px 0 rgba(15, 23, 42, 0.10), 0 6px 16px rgba(15, 23, 42, 0.06);
   }
 }
 
@@ -782,3 +790,62 @@ html.light .text-amber-500 { color: #A16207; }
 @media (prefers-reduced-motion: reduce) {
   .mf-stmt-layout { transition: none; }
 }
+
+/* =========================================================
+   CELULAR (iPhone primeiro): áreas seguras, toque e rolagem nativa
+   ========================================================= */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  /* Altura da barra de abas (sem a área segura) */
+  --tabbar-h: 64px;
+}
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body {
+  overscroll-behavior-y: none;
+}
+button, a, [role="button"], input, select, textarea {
+  touch-action: manipulation;
+}
+@media (max-width: 1023px) {
+  /* Conteúdo rola por baixo das barras translúcidas; o fim da página fica livre da barra de abas */
+  .mf-mobile-scroll {
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 24px) !important;
+    padding-left: var(--safe-left);
+    padding-right: var(--safe-right);
+  }
+  /* Toques respondem com leve encolhida, como no iOS */
+  .mf-press { transition: transform 160ms var(--ease-s), opacity 160ms var(--ease-s); }
+  .mf-press:active { transform: scale(0.94); opacity: 0.85; }
+}
+
+/* Folhas que sobem de baixo (celular): curva parecida com a do iOS */
+@keyframes mfSheetIn  { from { transform: translate3d(0, 100%, 0); } to { transform: none; } }
+@keyframes mfSheetOut { from { transform: none; } to { transform: translate3d(0, 100%, 0); } }
+.mf-sheet-in  { animation: mfSheetIn 340ms cubic-bezier(0.32, 0.72, 0, 1) both; will-change: transform; }
+.mf-sheet-out { animation: mfSheetOut 220ms cubic-bezier(0.32, 0.72, 0, 1) both; pointer-events: none; }
+.mf-sheet-handle { width: 38px; height: 5px; border-radius: 999px; background: rgba(148, 163, 184, 0.45); }
+@media (prefers-reduced-motion: reduce) {
+  .mf-sheet-in  { animation: mfFadeIn 120ms linear both; }
+  .mf-sheet-out { animation: mfFadeOut 120ms linear both; }
+}
+
+/* Barra de abas do celular: vidro fosco sobre o conteúdo, sem contorno (só uma sombra fina) */
+.mf-tabbar {
+  background-color: rgba(20, 23, 28, 0.82);
+  -webkit-backdrop-filter: saturate(180%) blur(22px);
+  backdrop-filter: saturate(180%) blur(22px);
+  box-shadow: 0 -0.5px 0 rgba(255, 255, 255, 0.08), 0 -8px 24px rgba(0, 0, 0, 0.18);
+}
+html.light .mf-tabbar {
+  background-color: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 -0.5px 0 rgba(15, 23, 42, 0.10), 0 -6px 20px rgba(15, 23, 42, 0.06);
+}
+.mf-sheet-out[data-drag-closed='true'] { animation: none; }

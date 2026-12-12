@@ -617,7 +617,53 @@ export function AccountsView({
           </div>
         ) : (
           <>
-            <div className="overflow-x-auto min-w-full flex-1">
+            {/* Celular: lista com o saldo atual em destaque (a tabela completa fica para telas largas) */}
+            <ul className="lg:hidden divide-y divide-slate-100 dark:divide-white/5">
+              {displayedItems.map((item, index) => {
+                const { acc, bal } = item;
+                const isPartnerPrivate = acc.owner !== 'both' && acc.owner !== sessionRole;
+                return (
+                  <li key={acc.id} className="flex items-center gap-3 pl-4 pr-2 py-3.5">
+                    <button
+                      type="button"
+                      onClick={() => setStatementAccount(acc)}
+                      className="btn-square mf-press flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer"
+                    >
+                      <span
+                        className="mf-icon w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-white"
+                        style={{ backgroundColor: acc.color || '#1877F2' }}
+                      >
+                        <DynamicIcon name={acc.icon} size={18} />
+                      </span>
+                      <span className="flex-1 min-w-0">
+                        <span className="flex items-center gap-1.5">
+                          <span className="text-[15px] font-semibold text-slate-900 dark:text-white truncate">{acc.name}</span>
+                          {renderStatusDot(item)}
+                        </span>
+                        <span className="block text-xs text-slate-500 dark:text-slate-400 truncate">
+                          Previsto {formatCurrency(bal.projectedBalance)}
+                        </span>
+                      </span>
+                      <span className="text-right shrink-0">
+                        <span
+                          className={`mf-value block text-[15px] font-bold ${
+                            bal.currentBalance < 0 ? 'text-[#D94332]' : 'text-slate-900 dark:text-white'
+                          }`}
+                        >
+                          {formatCurrency(bal.currentBalance)}
+                        </span>
+                        <span className="block text-[11px] text-slate-400">
+                          início {formatCurrency(bal.monthInitialBalance)}
+                        </span>
+                      </span>
+                    </button>
+                    <div className="shrink-0">{renderAccountActionMenu(acc, bal, index, isPartnerPrivate)}</div>
+                  </li>
+                );
+              })}
+            </ul>
+
+            <div className="hidden lg:block overflow-x-auto min-w-full flex-1">
               <table className="w-full text-left border-collapse min-w-[880px]">
                 <thead>
                   <tr className="border-b border-slate-200/80 dark:border-white/10 text-[12px] font-semibold text-slate-500 dark:text-slate-400 select-none">
