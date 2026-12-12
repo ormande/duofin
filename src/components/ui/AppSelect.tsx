@@ -1,7 +1,10 @@
+import { matchesSearch } from '../../lib/search';
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Check, Search } from 'lucide-react';
 import { DynamicIcon } from '../../lib/icons';
+import { useDismissLayer } from '../../lib/useDismissLayer';
+import { usePresence } from '../../lib/motion';
 
 export interface SelectOption {
   value: string;
@@ -55,6 +58,17 @@ export function AppSelect({
   const menuRef = useRef<HTMLDivElement>(null);
 
   const selectedOption = options.find((o) => o.value === value);
+  // Mantém o menu na tela enquanto a animação de saída roda
+  const { mounted: menuMounted, closing: menuClosing } = usePresence(isOpen, 150);
+
+  useDismissLayer(
+    isOpen,
+    () => {
+      setIsOpen(false);
+      setSearch('');
+    },
+    [containerRef, menuRef]
+  );
 
   // Calcula a posição do menu em relação ao viewport para usar via Portal
   const updateCoords = () => {
@@ -105,45 +119,20 @@ export function AppSelect({
       updateCoords();
     };
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsOpen(false);
-        setSearch('');
-      }
-    };
-
-    const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(target) &&
-        menuRef.current &&
-        !menuRef.current.contains(target)
-      ) {
-        setIsOpen(false);
-        setSearch('');
-      }
-    };
-
     // Usar capture para detectar scroll dentro de modais
     window.addEventListener('scroll', handleScrollOrResize, true);
     window.addEventListener('resize', handleScrollOrResize);
-    document.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('mousedown', handleClickOutside);
 
     return () => {
       window.removeEventListener('scroll', handleScrollOrResize, true);
       window.removeEventListener('resize', handleScrollOrResize);
-      document.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('mousedown', handleClickOutside);
     };
   }, [isOpen]);
 
   const filteredOptions = searchable
     ? options.filter(
         (o) =>
-          o.label.toLowerCase().includes(search.toLowerCase()) ||
-          (o.sublabel && o.sublabel.toLowerCase().includes(search.toLowerCase()))
+          matchesSearch(search, o.label, o.sublabel)
       )
     : options;
 
@@ -174,11 +163,9 @@ export function AppSelect({
         <div className={`flex items-center gap-2.5 min-w-0 ${align === 'right' ? 'justify-end' : ''}`}>
           {selectedOption?.icon && (
             <span
-              className="w-7 h-7 rounded-xl flex items-center justify-center shrink-0 shadow-xs"
+              className="mf-icon w-7 h-7 rounded-xl flex items-center justify-center shrink-0"
               style={{
-                backgroundColor: `${selectedOption.color || '#1877F2'}22`,
-                color: selectedOption.color || '#1877F2',
-                border: `1px solid ${selectedOption.color || '#1877F2'}44`,
+                backgroundColor: selectedOption.color || '#1877F2',
               }}
             >
               <DynamicIcon name={selectedOption.icon} size={15} />
@@ -217,7 +204,7 @@ export function AppSelect({
       </button>
 
       {/* Dropdown renderizado via React Portal no document.body com position: fixed */}
-      {isOpen &&
+      {menuMounted &&
         coords &&
         createPortal(
           <div
@@ -229,8 +216,12 @@ export function AppSelect({
               left: `${coords.left}px`,
               width: `${coords.width}px`,
               zIndex: 999999,
+              // Cresce a partir do campo: de cima quando abre para baixo, de baixo quando abre para cima
+              transformOrigin: `${coords.placeAbove ? 'bottom' : 'top'} ${align === 'right' ? 'right' : 'left'}`,
             }}
-            className="bg-white dark:bg-[#1E2536] rounded-2xl border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 backdrop-blur-xl"
+            className={`bg-white dark:bg-[var(--bg-surface)] rounded-2xl border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden ${
+              menuClosing ? 'mf-pop-out' : 'mf-pop-in'
+            }`}
           >
             {searchable && (
               <div className="p-2.5 border-b border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-black/20">
@@ -244,7 +235,7 @@ export function AppSelect({
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Buscar..."
-                    className="w-full bg-white dark:bg-[#131722] border border-slate-200 dark:border-white/10 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-hidden focus:border-[#1877F2]"
+                    className="w-full bg-white dark:bg-[var(--bg-input)] border border-slate-200 dark:border-white/10 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-hidden focus:border-[#1877F2]"
                     autoFocus
                   />
                 </div>
@@ -270,18 +261,16 @@ export function AppSelect({
                       }}
                       className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left transition-all cursor-pointer ${
                         active
-                          ? 'bg-[#1877F2]/15 border border-[#1877F2]/40 text-[#1877F2] dark:text-[#60A5FA] font-bold'
+                          ? 'bg-[#1877F2]/15 text-[#1877F2] dark:text-[#60A5FA] font-bold'
                           : 'hover:bg-slate-100 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         {opt.icon && (
                           <span
-                            className="w-7 h-7 rounded-xl flex items-center justify-center shrink-0"
+                            className="mf-icon w-7 h-7 rounded-xl flex items-center justify-center shrink-0"
                             style={{
-                              backgroundColor: `${opt.color || '#1877F2'}22`,
-                              color: opt.color || '#1877F2',
-                              border: `1px solid ${opt.color || '#1877F2'}44`,
+                              backgroundColor: opt.color || '#1877F2',
                             }}
                           >
                             <DynamicIcon name={opt.icon} size={15} />

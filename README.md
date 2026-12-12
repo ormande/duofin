@@ -1,4 +1,4 @@
-# DuoFin — Finanças Inteligentes para Casais 💙💖
+# Kofre — Finanças Pessoais
 
 Sistema web moderno e fluido para gestão de finanças pessoais e conjuntas de casais, inspirado no modelo do *Minhas Finanças*, com divisão de despesas (Split % ou R$), gerenciamento automático de limite de cartões de crédito, tetos de orçamento por categoria, sistema de metas com aportes e sincronização em nuvem via **Supabase**.
 

@@ -1,3 +1,5 @@
+import { matchesSearch, transactionMatchesSearch } from '../lib/search';
+import { usePresence } from '../lib/motion';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -11,6 +13,10 @@ import {
 } from '../types/finance';
 import {
   calculateAccountBalance,
+  getAccountMonthMetrics,
+  getOpenInvoicesDueByAccount,
+  summarizeAccountsMonth,
+  sumUnattributedInvoices,
   checkAccountMonthDivergence,
   computeCustomInitialForDesiredBalance,
   formatCurrency,
@@ -138,6 +144,11 @@ export function AccountsView({
     index: number;
     isPartnerPrivate: boolean;
   } | null>(null);
+  // Menu flutuante com saída animada: mantém a última posição enquanto some.
+  const menuPresence = usePresence(menuAnchor !== null, 150);
+  const lastMenuAnchor = React.useRef(menuAnchor);
+  if (menuAnchor) lastMenuAnchor.current = menuAnchor;
+  const shownAnchor = menuAnchor ?? lastMenuAnchor.current;
 
   // Fecha o menu flutuante em caso de scroll ou redimensionamento da janela
   useEffect(() => {
@@ -155,11 +166,11 @@ export function AccountsView({
 
   // Sincronizar trigger do botão + da topbar para abrir modal de nova conta (apenas quando houver incremento ativo)
   useEffect(() => {
-    if (
-      openCreateTrigger &&
-      openCreateTrigger > 0 &&
-      openCreateTrigger !== lastTriggerRef.current
-    ) {
+    if (!openCreateTrigger) {
+      lastTriggerRef.current = 0;
+      return;
+    }
+    if (openCreateTrigger > 0 && openCreateTrigger !== lastTriggerRef.current) {
       lastTriggerRef.current = openCreateTrigger;
       openCreate();
       onResetCreateTrigger?.();
@@ -249,16 +260,21 @@ export function AccountsView({
 
   // Cálculo individual das colunas do layout Minhas Finanças:
   // Saldo inicial, Receitas, Despesas, Transf. cred., Transf. deb., Saldo, Previsto
+  // Faturas em aberto que vencem até o mês reduzem o previsto da conta de débito do cartão.
+  const invoicesDueByAccount = useMemo(
+    () => getOpenInvoicesDueByAccount(
+      workspace.cards,
+      workspace.transactions,
+      workspace.invoicePayments,
+      selectedMonth,
+      workspace.creditCardMonths || []
+    ),
+    [workspace.cards, workspace.transactions, workspace.invoicePayments, selectedMonth, workspace.creditCardMonths]
+  );
+
   const accountsWithBalances = useMemo(() => {
     return sortedAccounts.map((acc) => {
-      const bal = calculateAccountBalance(
-        acc,
-        workspace.transactions,
-        workspace.invoicePayments,
-        selectedMonth,
-        workspace.accountMonthBalances || [],
-        workspace.goals || []
-      );
+      const metrics = getAccountMonthMetrics(acc, workspace, selectedMonth, invoicesDueByAccount.get(acc.id) || 0);
       const divergence = checkAccountMonthDivergence(
         acc,
         selectedMonth,
@@ -267,171 +283,33 @@ export function AccountsView({
         workspace.accountMonthBalances || [],
         workspace.goals || []
       );
-
-      // Movimentações no mês
-      const incomeMonth = workspace.transactions
-        .filter(
-          (tx) =>
-            tx.paymentMethod === 'account' &&
-            tx.accountId === acc.id &&
-            tx.type === 'income' &&
-            tx.dueDate.slice(0, 7) === selectedMonth &&
-            tx.status === 'paid'
-        )
-        .reduce((sum, tx) => sum + tx.amount, 0);
-
-      const expenseMonth = workspace.transactions
-        .filter(
-          (tx) =>
-            tx.paymentMethod === 'account' &&
-            tx.accountId === acc.id &&
-            tx.type === 'expense' &&
-            tx.dueDate.slice(0, 7) === selectedMonth &&
-            tx.status === 'paid'
-        )
-        .reduce((sum, tx) => sum + tx.amount, 0);
-
-      const invoicePaymentsMonth = (workspace.invoicePayments || [])
-        .filter(
-          (p) => p.accountId === acc.id && p.paidDate.slice(0, 7) === selectedMonth
-        )
-        .reduce((sum, p) => sum + p.amount, 0);
-
-      const totalExpense = expenseMonth + invoicePaymentsMonth;
-
-      const transfCred = workspace.transactions
-        .filter(
-          (tx) =>
-            tx.paymentMethod === 'account' &&
-            tx.destinationAccountId === acc.id &&
-            tx.type === 'transfer' &&
-            tx.dueDate.slice(0, 7) === selectedMonth &&
-            tx.status === 'paid'
-        )
-        .reduce((sum, tx) => sum + tx.amount, 0);
-
-      const goalDepositsMonth = (workspace.goals || []).flatMap((goal) => goal.contributions || [])
-        .filter((contribution) => contribution.accountId === acc.id && contribution.date.slice(0, 7) === selectedMonth)
-        .reduce((sum, contribution) => sum + contribution.amount, 0);
-      const transfDeb = workspace.transactions
-        .filter(
-          (tx) =>
-            tx.paymentMethod === 'account' &&
-            tx.accountId === acc.id &&
-            tx.type === 'transfer' &&
-            tx.dueDate.slice(0, 7) === selectedMonth &&
-            tx.status === 'paid'
-        )
-        .reduce((sum, tx) => sum + tx.amount, 0) + goalDepositsMonth;
-
-      return {
-        acc,
-        bal,
-        divergence,
-        incomeMonth,
-        totalExpense,
-        transfCred,
-        transfDeb,
-      };
+      return { acc, metrics, divergence, ...metrics };
     });
-  }, [
-    sortedAccounts,
-    workspace.transactions,
-    workspace.invoicePayments,
-    selectedMonth,
-    workspace.accountMonthBalances,
-    workspace.goals,
-  ]);
+  }, [sortedAccounts, workspace, selectedMonth, invoicesDueByAccount]);
 
   // Totais consolidados apenas de contas ATIVAS e com includeInTotal=true
   const activeWithBalances = accountsWithBalances.filter(
     (item) => !isAccountArchived(item.acc)
   );
 
-  const totalReceitas = activeWithBalances
-    .filter((item) => item.acc.includeInTotal)
-    .reduce((sum, item) => sum + item.incomeMonth, 0);
-
-  const totalDespesas = activeWithBalances
-    .filter((item) => item.acc.includeInTotal)
-    .reduce((sum, item) => sum + item.totalExpense, 0);
-
-  const totalTransfCred = activeWithBalances
-    .filter((item) => item.acc.includeInTotal)
-    .reduce((sum, item) => sum + item.transfCred, 0);
-
-  const totalTransfDeb = activeWithBalances
-    .filter((item) => item.acc.includeInTotal)
-    .reduce((sum, item) => sum + item.transfDeb, 0);
-
-  const totalInitial = activeWithBalances
-    .filter((item) => item.acc.includeInTotal)
-    .reduce((sum, item) => sum + item.bal.monthInitialBalance, 0);
-
-  const totalCurrent = activeWithBalances
-    .filter((item) => item.acc.includeInTotal)
-    .reduce((sum, item) => sum + item.bal.currentBalance, 0);
-
-  const totalProjected = activeWithBalances
-    .filter((item) => item.acc.includeInTotal)
-    .reduce((sum, item) => sum + item.bal.projectedBalance, 0);
-
-  const includedCount = activeWithBalances.filter((item) => item.acc.includeInTotal).length;
-  const ignoredCount = activeWithBalances.length - includedCount;
-
-  const totalOverdraftLimit = activeWithBalances
-    .filter((item) => item.acc.includeInTotal)
-    .reduce((sum, item) => sum + (item.bal.overdraftLimit || 0), 0);
-
-  const effectiveTotalCurrent = includeOverdraftInTotals
-    ? totalCurrent + totalOverdraftLimit
-    : totalCurrent;
-
-  const effectiveTotalProjected = includeOverdraftInTotals
-    ? totalProjected + totalOverdraftLimit
-    : totalProjected;
-
-  const ignoredBalance = activeWithBalances
-    .filter((item) => !item.acc.includeInTotal)
-    .reduce((sum, item) => sum + item.bal.currentBalance, 0);
-
-  const totalWithIgnored = effectiveTotalCurrent + ignoredBalance;
-
-  const pendingMetrics = useMemo(() => {
-    const activeIncludedIds = new Set(
-      activeWithBalances.filter((i) => i.acc.includeInTotal).map((i) => i.acc.id)
-    );
-
-    let pendingIncome = 0;
-    let pendingExpense = 0;
-    let pendingTransferCredit = 0;
-    let pendingTransferDebit = 0;
-
-    for (const tx of workspace.transactions) {
-      if (tx.status !== 'pending') continue;
-      if (tx.dueDate.slice(0, 7) !== selectedMonth) continue;
-
-      if (tx.type === 'income' && tx.accountId && activeIncludedIds.has(tx.accountId)) {
-        pendingIncome += tx.amount;
-      } else if (tx.type === 'expense' && tx.accountId && activeIncludedIds.has(tx.accountId)) {
-        pendingExpense += tx.amount;
-      } else if (tx.type === 'transfer') {
-        if (tx.destinationAccountId && activeIncludedIds.has(tx.destinationAccountId)) {
-          pendingTransferCredit += tx.amount;
-        }
-        if (tx.accountId && activeIncludedIds.has(tx.accountId)) {
-          pendingTransferDebit += tx.amount;
-        }
-      }
-    }
-
-    return {
-      pendingIncome,
-      pendingExpense,
-      pendingTransferCredit,
-      pendingTransferDebit,
-    };
-  }, [activeWithBalances, workspace.transactions, selectedMonth]);
+  // Mesma conta usada pelo Resumo: o detalhamento sempre fecha com o saldo e o previsto.
+  const summary = summarizeAccountsMonth(
+    activeWithBalances,
+    // Cartões sem conta de débito ativa: a fatura só entra no total consolidado.
+    sumUnattributedInvoices(invoicesDueByAccount, new Set(activeWithBalances.map((item) => item.acc.id))),
+    includeOverdraftInTotals
+  );
+  const totalReceitas = summary.consolidated.effectiveIncome;
+  const totalDespesas = summary.consolidated.effectiveExpense;
+  const totalTransfCred = summary.consolidated.effectiveTransferCredit;
+  const totalTransfDeb = summary.consolidated.effectiveTransferDebit;
+  const totalInitial = summary.consolidated.initialBalance;
+  const effectiveTotalCurrent = summary.consolidated.currentBalance;
+  const effectiveTotalProjected = summary.projected.projectedBalance;
+  const ignoredBalance = summary.consolidated.ignoredBalance;
+  const totalWithIgnored = summary.consolidated.totalWithIgnored;
+  const totalInvoicesDue = summary.projected.pendingInvoices;
+  const pendingMetrics = summary.projected;
 
   const baseItems = accountsWithBalances.filter(({ acc }) =>
     activeTab === 'active' ? !isAccountArchived(acc) : isAccountArchived(acc)
@@ -441,8 +319,11 @@ export function AccountsView({
     let list = [...baseItems];
 
     if (searchQuery && searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
-      list = list.filter(({ acc }) => acc.name.toLowerCase().includes(q));
+      list = list.filter(({ acc }) => {
+        const category = workspace.accountCategories?.find((c) => c.id === acc.accountCategoryId)?.name;
+        const parent = workspace.accounts.find((a) => a.id === acc.parentAccountId)?.name;
+        return matchesSearch(searchQuery, acc.name, category, parent, acc.accountNumber, acc.additionalData);
+      });
     }
 
     if (filterInvestmentsOnly) {
@@ -488,12 +369,7 @@ export function AccountsView({
         if (!belongsToAccount) return false;
 
         if (statementTypeFilter !== 'all' && tx.type !== statementTypeFilter) return false;
-        if (
-          statementSearch.trim() &&
-          !tx.description.toLowerCase().includes(statementSearch.trim().toLowerCase())
-        ) {
-          return false;
-        }
+        if (statementSearch.trim() && !transactionMatchesSearch(statementSearch, tx, workspace)) return false;
         return true;
       })
       .sort((a, b) => b.dueDate.localeCompare(a.dueDate));
@@ -677,7 +553,7 @@ export function AccountsView({
             className={`px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition ${
               activeTab === 'active'
                 ? 'bg-[#1877F2] text-white shadow-xs'
-                : 'bg-white dark:bg-[#1E2536] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-white/10 hover:bg-slate-50'
+                : 'bg-white dark:bg-[var(--bg-surface)] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-white/10 hover:bg-slate-50'
             }`}
           >
             Ativas ({activeAccounts.length})
@@ -688,7 +564,7 @@ export function AccountsView({
             className={`px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition ${
               activeTab === 'archived'
                 ? 'bg-[#1877F2] text-white shadow-xs'
-                : 'bg-white dark:bg-[#1E2536] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-white/10 hover:bg-slate-50'
+                : 'bg-white dark:bg-[var(--bg-surface)] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-white/10 hover:bg-slate-50'
             }`}
           >
             Arquivadas ({archivedAccounts.length})
@@ -699,13 +575,13 @@ export function AccountsView({
       {/* =========================================================
           TABELA PRINCIPAL DE CONTAS (Estilo Minhas Finanças Desktop)
          ========================================================= */}
-      <div className="w-full bg-white dark:bg-[#1E2536] rounded-2xl border border-slate-200/80 dark:border-white/10 shadow-xs overflow-hidden flex flex-col">
+      <div className="w-full bg-white dark:bg-[var(--bg-surface)] rounded-2xl border border-slate-200/80 dark:border-white/10 shadow-xs overflow-hidden flex flex-col">
         {displayedItems.length === 0 ? (
           <div className="p-12 text-center space-y-3">
             <div className="w-12 h-12 rounded-full bg-[#1877F2]/10 text-[#1877F2] flex items-center justify-center mx-auto">
               {searchQuery ? <Search size={22} /> : <Landmark size={22} />}
             </div>
-            <h3 className="text-sm font-bold text-slate-800 dark:text-white">
+            <h3 className="mf-title text-sm font-bold text-slate-800 dark:text-white">
               {searchQuery
                 ? `Nenhuma conta encontrada para "${searchQuery}"`
                 : activeTab === 'active'
@@ -782,8 +658,8 @@ export function AccountsView({
                           <div className="flex items-center gap-3">
                             <div
                               onClick={() => setStatementAccount(acc)}
-                              className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 hover:scale-105 transition"
-                              style={{ color: acc.color }}
+                              className="mf-icon w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer hover:scale-105 transition"
+                              style={{ backgroundColor: acc.color || '#1877F2' }}
                               title="Toque para ver o extrato"
                             >
                               <DynamicIcon name={acc.icon} size={16} />
@@ -804,37 +680,37 @@ export function AccountsView({
                         <td className="py-3.5 px-2 text-center">{renderStatusDot(item)}</td>
 
                         {/* Saldo inicial */}
-                        <td className={`py-3.5 px-3 text-right text-[13px] ${bal.monthInitialBalance < 0 ? 'text-[#D94332]' : 'text-slate-600 dark:text-slate-300'}`}>
+                        <td className={`mf-value py-3.5 px-3 text-right text-sm whitespace-nowrap ${bal.monthInitialBalance < 0 ? 'text-[#D94332]' : 'text-slate-600 dark:text-slate-300'}`}>
                           {formatCurrency(bal.monthInitialBalance)}
                         </td>
 
                         {/* Receitas */}
-                        <td className="py-3.5 px-3 text-right text-[13px] text-slate-600 dark:text-slate-300">
+                        <td className="mf-value py-3.5 px-3 text-right text-sm whitespace-nowrap text-slate-600 dark:text-slate-300">
                           {formatCurrency(incomeMonth)}
                         </td>
 
                         {/* Despesas */}
-                        <td className="py-3.5 px-3 text-right text-[13px] text-slate-600 dark:text-slate-300">
+                        <td className="mf-value py-3.5 px-3 text-right text-sm whitespace-nowrap text-slate-600 dark:text-slate-300">
                           {formatCurrency(totalExpense)}
                         </td>
 
                         {/* Transf. cred. */}
-                        <td className="py-3.5 px-3 text-right text-[13px] text-slate-600 dark:text-slate-300">
+                        <td className="mf-value py-3.5 px-3 text-right text-sm whitespace-nowrap text-slate-600 dark:text-slate-300">
                           {formatCurrency(transfCred)}
                         </td>
 
                         {/* Transf. deb. */}
-                        <td className="py-3.5 px-3 text-right text-[13px] text-slate-600 dark:text-slate-300">
+                        <td className="mf-value py-3.5 px-3 text-right text-sm whitespace-nowrap text-slate-600 dark:text-slate-300">
                           {formatCurrency(transfDeb)}
                         </td>
 
                         {/* Saldo (em negrito) */}
-                        <td className={`py-3.5 px-3 text-right text-[13px] font-bold ${bal.currentBalance < 0 ? 'text-[#D94332]' : 'text-slate-900 dark:text-white'}`}>
+                        <td className={`mf-value py-3.5 px-3 text-right text-sm whitespace-nowrap font-bold ${bal.currentBalance < 0 ? 'text-[#D94332]' : 'text-slate-900 dark:text-white'}`}>
                           {formatCurrency(bal.currentBalance)}
                         </td>
 
                         {/* Previsto */}
-                        <td className={`py-3.5 px-3 text-right text-[13px] ${bal.projectedBalance < 0 ? 'text-[#D94332]' : 'text-slate-600 dark:text-slate-300'}`}>
+                        <td className={`mf-value py-3.5 px-3 text-right text-sm whitespace-nowrap ${bal.projectedBalance < 0 ? 'text-[#D94332]' : 'text-slate-600 dark:text-slate-300'}`}>
                           {formatCurrency(bal.projectedBalance)}
                         </td>
 
@@ -859,7 +735,7 @@ export function AccountsView({
                   +
                 </span>
                 <span>Receitas:</span>
-                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                <span className="mf-value font-semibold text-slate-800 dark:text-slate-200">
                   {formatCurrency(totalReceitas)}
                 </span>
               </div>
@@ -870,7 +746,7 @@ export function AccountsView({
                   -
                 </span>
                 <span>Despesas:</span>
-                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                <span className="mf-value font-semibold text-slate-800 dark:text-slate-200">
                   {formatCurrency(totalDespesas)}
                 </span>
               </div>
@@ -881,7 +757,7 @@ export function AccountsView({
                   $
                 </span>
                 <span>Saldo:</span>
-                <span className={`font-extrabold ${effectiveTotalCurrent < 0 ? 'text-[#D94332]' : 'text-slate-900 dark:text-white'}`}>
+                <span className={`mf-value font-extrabold ${effectiveTotalCurrent < 0 ? 'text-[#D94332]' : 'text-slate-900 dark:text-white'}`}>
                   {formatCurrency(effectiveTotalCurrent)}
                 </span>
               </div>
@@ -890,7 +766,7 @@ export function AccountsView({
               <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
                 <Clock size={13} className="text-[#1877F2] shrink-0" />
                 <span>Previsto:</span>
-                <span className={`font-semibold ${effectiveTotalProjected < 0 ? 'text-[#D94332]' : 'text-slate-800 dark:text-slate-200'}`}>
+                <span className={`mf-value font-semibold ${effectiveTotalProjected < 0 ? 'text-[#D94332]' : 'text-slate-800 dark:text-slate-200'}`}>
                   {formatCurrency(effectiveTotalProjected)}
                 </span>
               </div>
@@ -931,6 +807,7 @@ export function AccountsView({
           pendingExpense: pendingMetrics.pendingExpense,
           pendingTransferCredit: pendingMetrics.pendingTransferCredit,
           pendingTransferDebit: pendingMetrics.pendingTransferDebit,
+          pendingInvoices: totalInvoicesDue,
           projectedBalance: effectiveTotalProjected,
         }}
       />
@@ -954,34 +831,34 @@ export function AccountsView({
           {statementMetrics && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10">
-                <div className="text-[10px] uppercase font-bold text-slate-400">
+                <div className="mf-label text-[10px] font-bold text-slate-400">
                   Saldo Inicial
                 </div>
-                <div className={`text-sm font-extrabold mt-0.5 ${statementMetrics.initialBalance < 0 ? 'text-[#D94332]' : 'text-slate-800 dark:text-slate-200'}`}>
+                <div className={`mf-value text-sm font-extrabold mt-0.5 ${statementMetrics.initialBalance < 0 ? 'text-[#D94332]' : 'text-slate-800 dark:text-slate-200'}`}>
                   {formatCurrency(statementMetrics.initialBalance)}
                 </div>
               </div>
 
               <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
-                <div className="text-[10px] uppercase font-bold text-emerald-600 dark:text-emerald-400">
+                <div className="mf-label text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
                   Entradas
                 </div>
-                <div className="text-sm font-extrabold text-emerald-700 dark:text-emerald-300 mt-0.5">
+                <div className="mf-value text-sm font-extrabold text-emerald-700 dark:text-emerald-300 mt-0.5">
                   +{formatCurrency(statementMetrics.totalIncome)}
                 </div>
               </div>
 
               <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20">
-                <div className="text-[10px] uppercase font-bold text-rose-600 dark:text-rose-400">
+                <div className="mf-label text-[10px] font-bold text-rose-600 dark:text-rose-400">
                   Saídas
                 </div>
-                <div className="text-sm font-extrabold text-rose-700 dark:text-rose-300 mt-0.5">
+                <div className="mf-value text-sm font-extrabold text-rose-700 dark:text-rose-300 mt-0.5">
                   -{formatCurrency(statementMetrics.totalExpense)}
                 </div>
               </div>
 
               <div className="p-3 rounded-xl bg-[#1877F2]/10 border border-[#1877F2]/20">
-                <div className="text-[10px] uppercase font-bold text-[#1877F2] dark:text-[#60A5FA]">
+                <div className="mf-label text-[10px] font-bold text-[#1877F2] dark:text-[#60A5FA]">
                   Saldo Atual
                 </div>
                 <div
@@ -1039,7 +916,11 @@ export function AccountsView({
           </div>
 
           {/* Lista de Movimentações */}
-          <div className="max-h-[380px] overflow-y-auto space-y-2 pr-1">
+          <div
+            key={statementTypeFilter}
+            className="h-[380px] overflow-y-auto space-y-2 pr-1"
+            style={{ animation: 'mfFadeIn 240ms var(--ease-s) both' }}
+          >
             {statementTransactions.length === 0 && statementInvoicePayments.length === 0 && statementGoalDeposits.length === 0 ? (
               <div className="p-8 text-center space-y-2 bg-slate-50 dark:bg-black/15 rounded-xl border border-slate-200 dark:border-white/5">
                 <FileText size={24} className="mx-auto text-slate-400" />
@@ -1119,7 +1000,7 @@ export function AccountsView({
 
                       <div className="flex items-center gap-2 shrink-0">
                         <span
-                          className={`text-xs sm:text-sm font-extrabold whitespace-nowrap ${
+                          className={`mf-value text-xs sm:text-sm font-extrabold whitespace-nowrap ${
                             isIncome ? 'text-emerald-500' : 'text-rose-500'
                           }`}
                         >
@@ -1175,7 +1056,7 @@ export function AccountsView({
                           </div>
                         </div>
                       </div>
-                      <span className="text-xs sm:text-sm font-extrabold text-rose-500 whitespace-nowrap">
+                      <span className="mf-value text-xs sm:text-sm font-extrabold text-rose-500 whitespace-nowrap">
                         - {formatCurrency(pay.amount)}
                       </span>
                     </div>
@@ -1188,7 +1069,7 @@ export function AccountsView({
                       <div className="text-xs font-bold text-slate-800 dark:text-white truncate">Depósito no objetivo: {goal.name}</div>
                       <div className="text-[11px] text-slate-400">{formatDateBR(contribution.date)} • Transferência para objetivo</div>
                     </div>
-                    <span className="text-xs sm:text-sm font-extrabold text-rose-500 whitespace-nowrap">- {formatCurrency(contribution.amount)}</span>
+                    <span className="mf-value text-xs sm:text-sm font-extrabold text-rose-500 whitespace-nowrap">- {formatCurrency(contribution.amount)}</span>
                   </div>
                 ))}
               </>
@@ -1267,13 +1148,13 @@ export function AccountsView({
             </div>
             <div className="flex justify-between text-slate-600 dark:text-slate-300">
               <span>Saldo inicial vigente neste mês:</span>
-              <span className={`font-semibold ${(adjustingAccount?.monthInitialBalance ?? 0) < 0 ? 'text-[#D94332]' : 'text-slate-800 dark:text-slate-200'}`}>
+              <span className={`mf-value font-semibold ${(adjustingAccount?.monthInitialBalance ?? 0) < 0 ? 'text-[#D94332]' : 'text-slate-800 dark:text-slate-200'}`}>
                 {formatCurrency(adjustingAccount?.monthInitialBalance ?? 0)}
               </span>
             </div>
             <div className="flex justify-between text-slate-600 dark:text-slate-300">
               <span>Saldo atual registrado hoje:</span>
-              <span className={`font-bold ${(adjustingAccount?.currentBalance ?? 0) < 0 ? 'text-[#D94332]' : 'text-[#1877F2]'}`}>
+              <span className={`mf-value font-bold ${(adjustingAccount?.currentBalance ?? 0) < 0 ? 'text-[#D94332]' : 'text-[#1877F2]'}`}>
                 {formatCurrency(adjustingAccount?.currentBalance ?? 0)}
               </span>
             </div>
@@ -1360,19 +1241,19 @@ export function AccountsView({
             <div className="p-4 rounded-xl bg-slate-50 dark:bg-black/25 border border-slate-200 dark:border-white/10 space-y-2.5 text-xs">
               <div className="flex justify-between text-slate-600 dark:text-slate-300">
                 <span>Saldo final fechado em {divergenceModal.prevMonthLabel}:</span>
-                <span className="font-bold text-slate-800 dark:text-white">
+                <span className="mf-value font-bold text-slate-800 dark:text-white">
                   {formatCurrency(divergenceModal.prevMonthClosing)}
                 </span>
               </div>
               <div className="flex justify-between text-slate-600 dark:text-slate-300">
                 <span>Saldo inicial configurado em {formatMonthLabel(selectedMonth)}:</span>
-                <span className="font-bold text-[#1877F2]">
+                <span className="mf-value font-bold text-[#1877F2]">
                   {formatCurrency(divergenceModal.currentMonthInitial)}
                 </span>
               </div>
               <div className="flex justify-between pt-2 border-t border-slate-200 dark:border-white/10 text-xs font-extrabold">
                 <span className="text-amber-600 dark:text-amber-400">Divergência detectada:</span>
-                <span className="text-amber-700 dark:text-amber-300">
+                <span className="mf-value text-amber-700 dark:text-amber-300">
                   {divergenceModal.delta > 0 ? '+' : ''}
                   {formatCurrency(divergenceModal.delta)}
                 </span>
@@ -1518,25 +1399,26 @@ export function AccountsView({
           Renderizado fora da tabela diretamente no body com z-[99999],
           nunca gera barra de rolagem na lista e nunca é sobreposto pelo resumo.
          ========================================================= */}
-      {menuAnchor &&
+      {menuPresence.mounted && shownAnchor &&
         createPortal(
           <div
-            className="fixed inset-0 z-[99999] cursor-default"
+            className={`fixed inset-0 z-[99999] cursor-default ${menuPresence.closing ? 'pointer-events-none' : ''}`}
             onClick={() => setMenuAnchor(null)}
           >
             <div
               onClick={(e) => e.stopPropagation()}
               style={{
                 position: 'fixed',
-                top: menuAnchor.top,
-                right: menuAnchor.right,
+                top: shownAnchor.top,
+                right: shownAnchor.right,
+                transformOrigin: 'top right',
               }}
-              className="w-56 rounded-2xl bg-white dark:bg-[#1E2536] border border-slate-200 dark:border-white/15 shadow-2xl p-1.5 space-y-0.5 text-xs animate-modal-panel text-left pointer-events-auto"
+              className={`w-56 rounded-2xl bg-white dark:bg-[var(--bg-surface)] border border-slate-200 dark:border-white/15 shadow-2xl p-1.5 space-y-0.5 text-xs text-left pointer-events-auto ${menuPresence.closing ? 'mf-pop-out' : 'mf-pop-in'}`}
             >
               <button
                 type="button"
                 onClick={() => {
-                  const targetAcc = menuAnchor.acc;
+                  const targetAcc = shownAnchor.acc;
                   setMenuAnchor(null);
                   setStatementAccount(targetAcc);
                 }}
@@ -1550,8 +1432,8 @@ export function AccountsView({
                 <button
                   type="button"
                   onClick={() => {
-                    const targetAcc = menuAnchor.acc;
-                    const targetBal = menuAnchor.bal;
+                    const targetAcc = shownAnchor.acc;
+                    const targetBal = shownAnchor.bal;
                     setMenuAnchor(null);
                     setAdjustingAccount({
                       account: targetAcc,
@@ -1568,11 +1450,11 @@ export function AccountsView({
                 </button>
               )}
 
-              {activeTab === 'active' && !menuAnchor.acc.isDefault && (
+              {activeTab === 'active' && !shownAnchor.acc.isDefault && (
                 <button
                   type="button"
                   onClick={() => {
-                    const id = menuAnchor.acc.id;
+                    const id = shownAnchor.acc.id;
                     setMenuAnchor(null);
                     onSetDefaultAccount(id);
                   }}
@@ -1586,7 +1468,7 @@ export function AccountsView({
               <button
                 type="button"
                 onClick={() => {
-                  const targetAcc = menuAnchor.acc;
+                  const targetAcc = shownAnchor.acc;
                   setMenuAnchor(null);
                   openEdit(targetAcc);
                 }}
@@ -1600,9 +1482,9 @@ export function AccountsView({
                 <>
                   <button
                     type="button"
-                    disabled={menuAnchor.index === 0}
+                    disabled={shownAnchor.index === 0}
                     onClick={() => {
-                      const idx = menuAnchor.index;
+                      const idx = shownAnchor.index;
                       setMenuAnchor(null);
                       handleMoveAccount(idx, 'up');
                     }}
@@ -1613,9 +1495,9 @@ export function AccountsView({
                   </button>
                   <button
                     type="button"
-                    disabled={menuAnchor.index === activeAccounts.length - 1}
+                    disabled={shownAnchor.index === activeAccounts.length - 1}
                     onClick={() => {
-                      const idx = menuAnchor.index;
+                      const idx = shownAnchor.index;
                       setMenuAnchor(null);
                       handleMoveAccount(idx, 'down');
                     }}
@@ -1645,7 +1527,7 @@ export function AccountsView({
                 <button
                   type="button"
                   onClick={() => {
-                    const targetAcc = menuAnchor.acc;
+                    const targetAcc = shownAnchor.acc;
                     setMenuAnchor(null);
                     setAccountToArchive(targetAcc);
                   }}
@@ -1658,7 +1540,7 @@ export function AccountsView({
                 <button
                   type="button"
                   onClick={() => {
-                    const targetAcc = menuAnchor.acc;
+                    const targetAcc = shownAnchor.acc;
                     setMenuAnchor(null);
                     onArchiveAccount(targetAcc.id, false);
                   }}
@@ -1672,7 +1554,7 @@ export function AccountsView({
               <button
                 type="button"
                 onClick={() => {
-                  const targetAcc = menuAnchor.acc;
+                  const targetAcc = shownAnchor.acc;
                   setMenuAnchor(null);
                   setAccountToDelete(targetAcc);
                 }}

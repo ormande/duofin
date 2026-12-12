@@ -1,5 +1,6 @@
+import { Pop } from '../lib/motion';
 import React, { useState } from 'react';
-import { format, getDaysInMonth, isAfter, parseISO } from 'date-fns';
+import { format, isAfter, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import {
   Plus,
@@ -18,8 +19,9 @@ import {
   CreditCard as CreditCardIcon,
 } from 'lucide-react';
 import { CreditCard } from '../types/finance';
-import { computeInvoiceDueDateFromMonth, formatCurrency } from '../lib/financeUtils';
+import { getCardEffectiveCycleDates, formatCurrency } from '../lib/financeUtils';
 import { CardBrandLogo } from './ui/CardBrandLogo';
+import { getBankLogoByIcon } from '../lib/bankLogos';
 import { UsageBar } from './ui/UsageBar';
 
 export interface CardStats {
@@ -83,10 +85,7 @@ export function CardTile({
 }: CardTileProps) {
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const monthDate = parseISO(`${selectedMonth}-01`);
-  const closingDay = Math.min(card.closingDay, getDaysInMonth(monthDate));
-  const closingDateStr = `${selectedMonth}-${String(closingDay).padStart(2, '0')}`;
-  const dueDateStr = computeInvoiceDueDateFromMonth(selectedMonth, card.dueDay, 0).dueDate;
+  const { closingDateStr, dueDateStr } = getCardEffectiveCycleDates(card, selectedMonth);
 
   const isClosed = isAfter(new Date(), parseISO(closingDateStr));
   const isPaid = stats.monthInvoiceTotal > 0 && stats.monthInvoiceRemaining <= 0;
@@ -108,15 +107,35 @@ export function CardTile({
   return (
     <div
       onClick={onOpen}
-      className={`relative rounded-[28px] border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#1E2536] p-5 shadow-sm text-slate-800 dark:text-slate-100 ${
+      className={`relative rounded-[28px] border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[var(--bg-surface)] p-5 shadow-sm text-slate-800 dark:text-slate-100 ${
         onOpen ? 'cursor-pointer hover:shadow-md transition-shadow' : ''
       }`}
     >
       {/* Cabeçalho */}
       <div className="flex items-start gap-3">
-        <div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-white/10 flex items-center justify-center shrink-0">
-          <CardBrandLogo brand={card.brand} size={34} />
-        </div>
+        {(() => {
+          const bank = getBankLogoByIcon(card.icon);
+          if (bank) {
+            return (
+              <div
+                className="w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 overflow-hidden"
+                style={{ backgroundColor: bank.badgeBg }}
+              >
+                <img
+                  src={bank.logo}
+                  alt={bank.name}
+                  draggable={false}
+                  className={bank.fullBleed ? 'w-full h-full object-cover' : 'w-full h-full object-contain p-2.5'}
+                />
+              </div>
+            );
+          }
+          return (
+            <div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-white/10 flex items-center justify-center shrink-0">
+              <CardBrandLogo brand={card.brand} size={34} />
+            </div>
+          );
+        })()}
 
         <div className="min-w-0 flex-1 pt-0.5">
           <div className="text-base font-medium leading-tight truncate">{card.name}</div>
@@ -124,7 +143,7 @@ export function CardTile({
             <CardBrandLogo brand={card.brand} size={16} />
             <span>{card.brand === 'Mastercard' ? 'MasterCard' : card.brand}</span>
             {card.lastFourDigits && (
-              <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500">
+              <span className="tabular-nums text-xs text-slate-400 dark:text-slate-500">
                 •••• {card.lastFourDigits}
               </span>
             )}
@@ -169,15 +188,15 @@ export function CardTile({
                     <MoreVertical size={18} />
                   </button>
                   {menuOpen && (
-                    <>
-                      <div
+                    <div
                         className="fixed inset-0 z-40"
                         onClick={(e) => {
                           e.stopPropagation();
                           setMenuOpen(false);
                         }}
                       />
-                      <div className="absolute right-0 top-9 z-50 w-48 rounded-2xl bg-white dark:bg-[#2A3247] border border-slate-200 dark:border-white/15 shadow-2xl p-1.5 text-xs animate-modal-panel divide-y divide-slate-100 dark:divide-white/5">
+                  )}
+                  <Pop open={menuOpen} origin="top right" className="absolute right-0 top-9 z-50 w-48 rounded-2xl bg-white dark:bg-[var(--bg-elevated)] border border-slate-200 dark:border-white/15 shadow-2xl p-1.5 text-xs divide-y divide-slate-100 dark:divide-white/5">
                         <div className="space-y-0.5 pb-1">
                           <button
                             type="button"
@@ -260,7 +279,7 @@ export function CardTile({
                               }}
                               className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 flex items-center gap-2.5 cursor-pointer font-medium text-slate-600 dark:text-slate-400"
                             >
-                              <Archive size={14} /> Arquivar cartão
+                              <Archive size={14} /> {card.archivedAt ? 'Desarquivar cartão' : 'Arquivar cartão'}
                             </button>
                           )}
                           <button
@@ -275,9 +294,7 @@ export function CardTile({
                             <Trash2 size={14} /> Excluir cartão
                           </button>
                         </div>
-                      </div>
-                    </>
-                  )}
+                      </Pop>
                 </div>
               </>
             )}
@@ -286,48 +303,44 @@ export function CardTile({
       </div>
 
       {/* Limites */}
-      <div className="mt-5 grid grid-cols-3 text-sm">
-        <div>
-          <div className="text-xs text-slate-500 dark:text-slate-400">Limite</div>
-          <div className="font-medium whitespace-nowrap">{formatCurrency(stats.totalLimit)}</div>
+      <div className="mt-5 grid grid-cols-3 gap-2 text-sm">
+        <div className="min-w-0">
+          <div className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">Limite</div>
+          <div className="mf-value font-medium whitespace-nowrap">{formatCurrency(stats.totalLimit)}</div>
         </div>
-        <div className="text-center">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Comprometido</div>
-          <div className="font-medium whitespace-nowrap">{formatCurrency(stats.usedLimit)}</div>
+        <div className="text-center min-w-0">
+          <div className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">Comprometido</div>
+          <div className="mf-value font-medium whitespace-nowrap">{formatCurrency(stats.usedLimit)}</div>
         </div>
-        <div className="text-right">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Limite disp.</div>
-          <div className="font-medium whitespace-nowrap">{formatCurrency(stats.availableLimit)}</div>
+        <div className="text-right min-w-0">
+          <div className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">Limite disp.</div>
+          <div className="mf-value font-medium whitespace-nowrap">{formatCurrency(stats.availableLimit)}</div>
         </div>
       </div>
 
-      {/* Barra de uso */}
-      <UsageBar variant="card" percent={stats.usagePercent}
-        color={stats.usagePercent > 85 ? '#D94332' : card.color} />
-      <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-        Parcelas comprometem o limite desde a compra; recorrências só no mês cobrado.
-      </p>
+      {/* Barra de uso (sempre na cor do cartão) */}
+      <UsageBar variant="card" percent={stats.usagePercent} color={card.color} />
 
       {/* Conta / Fechamento / Vencimento */}
-      <div className="mt-4 pt-4 border-t border-dashed border-slate-200 dark:border-white/15 grid grid-cols-3 text-sm">
+      <div className="mt-4 pt-4 border-t border-dashed border-slate-200 dark:border-white/15 grid grid-cols-3 gap-2 text-sm">
         <div className="min-w-0">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Conta</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">Conta</div>
           <div className="font-medium truncate">{accountName || 'A definir'}</div>
         </div>
-        <div className="text-center">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Fechamento</div>
-          <div className="font-medium">{formatDayMonth(closingDateStr)}</div>
+        <div className="text-center min-w-0">
+          <div className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">Fechamento</div>
+          <div className="font-medium whitespace-nowrap">{formatDayMonth(closingDateStr)}</div>
         </div>
-        <div className="text-right">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Vencimento</div>
-          <div className="font-medium">{formatDayMonth(dueDateStr)}</div>
+        <div className="text-right min-w-0">
+          <div className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">Vencimento</div>
+          <div className="font-medium whitespace-nowrap">{formatDayMonth(dueDateStr)}</div>
         </div>
       </div>
 
       {/* Fatura */}
       <div className="mt-4 pt-4 border-t border-dashed border-slate-200 dark:border-white/15 flex items-baseline justify-between">
         <span className="text-base text-slate-600 dark:text-slate-300">Fatura</span>
-        <span className="text-xl font-semibold tracking-tight whitespace-nowrap">
+        <span className="mf-value text-xl font-semibold tracking-tight whitespace-nowrap">
           {formatCurrency(stats.monthInvoiceTotal)}
         </span>
       </div>

@@ -1,3 +1,4 @@
+import { matchesSearch } from '../lib/search';
 import React, { useEffect, useState } from 'react';
 import {
   AlignLeft,
@@ -9,6 +10,8 @@ import {
   CalendarClock,
   CalendarDays,
   Palette,
+  Search,
+  Check,
 } from 'lucide-react';
 import { CreditCard, OwnerScope, PersonRole, WorkspaceData } from '../types/finance';
 import { AppModal } from './ui/AppModal';
@@ -17,6 +20,9 @@ import { AppSwitch } from './ui/AppSwitch';
 import { CurrencyInput } from './ui/CurrencyInput';
 import { CardBrandLogo } from './ui/CardBrandLogo';
 import { ColorPickerDialog } from './ui/ColorPickerDialog';
+import { DynamicIcon } from '../lib/icons';
+import { CARD_ISSUER_LOGOS, BankLogoOption, getBankLogoByIcon } from '../lib/bankLogos';
+import { CARD_BRANDS } from '../lib/cardBrands';
 
 type RowIcon = React.ComponentType<{ size?: number; className?: string }>;
 
@@ -70,14 +76,7 @@ interface CardFormModalProps {
 }
 
 const BRANDS: { value: CreditCard['brand']; label: string }[] = [
-  { value: 'Mastercard', label: 'MasterCard' },
-  { value: 'Visa', label: 'Visa' },
-  { value: 'Elo', label: 'Elo' },
-  { value: 'Amex', label: 'American Express' },
-  { value: 'Hipercard', label: 'Hipercard' },
-  { value: 'Nubank', label: 'Nubank' },
-  { value: 'Inter', label: 'Banco Inter' },
-  { value: 'C6', label: 'C6 Bank' },
+  ...CARD_BRANDS.map((b) => ({ value: b.value, label: b.label })),
   { value: 'Outro', label: 'Outra bandeira' },
 ];
 
@@ -113,14 +112,36 @@ export function CardFormModal({
   const [isMain, setIsMain] = useState(false);
   const [owner, setOwner] = useState<OwnerScope>('me');
   const [isColorPickerOpen, setIsColorPickerOpen] = useState(false);
+  const [icon, setIcon] = useState('CreditCard');
+  const [isIssuerPickerOpen, setIsIssuerPickerOpen] = useState(false);
+  const [issuerSearch, setIssuerSearch] = useState('');
 
-  const brandOptions: SelectOption[] = BRANDS.map((b) => ({
-    value: b.value,
-    label: b.label,
-  }));
+  const brandOptions: SelectOption[] = [
+    // Cartões antigos podem ter um emissor salvo como "bandeira": mantém a opção visível.
+    ...(BRANDS.some((b) => b.value === brand)
+      ? []
+      : [{ value: brand, label: brand === 'C6' ? 'C6 Bank' : brand }]),
+    ...BRANDS.map((b) => ({ value: b.value, label: b.label })),
+  ];
+
+  const selectedIssuer = getBankLogoByIcon(icon);
+  const filteredIssuers = CARD_ISSUER_LOGOS.filter((b) =>
+    matchesSearch(issuerSearch, b.name)
+  );
+  const handleSelectIssuer = (bank: BankLogoOption | null) => {
+    if (bank) {
+      setIcon(bank.iconKey);
+      setColor(bank.color);
+      if (!name.trim()) setName(bank.name);
+    } else {
+      setIcon('CreditCard');
+    }
+    setIsIssuerPickerOpen(false);
+    setIssuerSearch('');
+  };
 
   const accountOptions: SelectOption[] = [
-    { value: '', label: 'Nenhuma (sem débito direto)', icon: 'Landmark' },
+    { value: '', label: 'Nenhuma (sem débito direto)' },
     ...allowedAccounts.map((a) => ({
       value: a.id,
       label: a.name,
@@ -142,6 +163,7 @@ export function CardFormModal({
     if (editingCard) {
       setName(editingCard.name);
       setColor(editingCard.color);
+      setIcon(editingCard.icon || 'CreditCard');
       setBrand(editingCard.brand);
       setTotalLimit(editingCard.totalLimit);
       setOpeningInvoice(0);
@@ -159,6 +181,7 @@ export function CardFormModal({
     } else {
       setName('');
       setColor('#1E88E5');
+      setIcon('CreditCard');
       setBrand('Mastercard');
       setTotalLimit(0);
       setOpeningInvoice(0);
@@ -191,7 +214,7 @@ export function CardFormModal({
       dueDay: Math.min(31, Math.max(1, dueDay)),
       defaultAccountId: accountId,
       owner: safeOwner,
-      icon: editingCard?.icon || 'CreditCard',
+      icon,
       color,
       dynamicClosing,
       daysBeforeDueClosing: dynamicClosing ? daysBeforeDueClosing : undefined,
@@ -216,7 +239,7 @@ export function CardFormModal({
           type="button"
           onClick={handleSave}
           disabled={!canSave}
-          className="px-6 py-2 rounded-full text-sm font-bold text-white bg-[#2F6FDE] shadow-sm cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition hover:brightness-110"
+          className="px-6 py-2 rounded-full text-sm font-bold btn-vivid-blue shadow-sm cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition hover:brightness-110"
         >
           Salvar
         </button>
@@ -238,17 +261,27 @@ export function CardFormModal({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Descrição"
-            className="flex-1 min-w-0 bg-transparent text-base placeholder-slate-400 focus:outline-hidden"
+            className="input-inline flex-1 min-w-0 bg-transparent text-base placeholder-slate-400 focus:outline-hidden"
           />
           <button
             type="button"
+            onClick={() => setIsIssuerPickerOpen(true)}
+            className="w-9 h-9 rounded-full shrink-0 cursor-pointer hover:scale-105 transition flex items-center justify-center overflow-hidden bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-slate-300"
+            title={selectedIssuer ? `Emissor: ${selectedIssuer.name} (clique para alterar)` : 'Escolher logo do banco emissor'}
+          >
+            {selectedIssuer ? <DynamicIcon name={selectedIssuer.iconKey} size={20} /> : <Landmark size={16} />}
+          </button>
+          {!selectedIssuer && (
+          <button
+            type="button"
             onClick={() => setIsColorPickerOpen(true)}
-            className="w-9 h-9 rounded-full shrink-0 cursor-pointer ring-2 ring-black/10 dark:ring-white/20 hover:scale-105 transition shadow-xs flex items-center justify-center text-white"
+            className="w-9 h-9 rounded-full shrink-0 cursor-pointer mf-icon hover:scale-105 transition flex items-center justify-center text-white"
             style={{ backgroundColor: color }}
             title="Selecionar cor do cartão"
           >
             <Palette size={15} />
           </button>
+          )}
           <span className="w-9 h-9 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center shrink-0">
             <CardBrandLogo brand={brand} size={22} />
           </span>
@@ -316,7 +349,7 @@ export function CardFormModal({
               value={lastFourDigits}
               onChange={(e) => setLastFourDigits(e.target.value.replace(/\D/g, ''))}
               placeholder="Ex: 3456"
-              className="w-24 text-right bg-transparent text-base placeholder-slate-400 focus:outline-hidden font-mono"
+              className="input-inline w-24 text-right bg-transparent text-base placeholder-slate-400 focus:outline-hidden tabular-nums"
             />
           </div>
         </Row>
@@ -405,6 +438,73 @@ export function CardFormModal({
         </div>
 
       </form>
+
+      <AppModal
+        isOpen={isIssuerPickerOpen}
+        onClose={() => setIsIssuerPickerOpen(false)}
+        title="Escolher emissor"
+        subtitle="Selecione o banco para usar a logo oficial no cartão"
+        maxWidth="md"
+      >
+        <div className="space-y-4">
+          <div className="relative">
+            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              value={issuerSearch}
+              onChange={(e) => setIssuerSearch(e.target.value)}
+              placeholder="Buscar banco..."
+              className="mf-input w-full pl-10 pr-4 py-2.5 text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+            {!issuerSearch.trim() && (
+              <button
+                type="button"
+                onClick={() => handleSelectIssuer(null)}
+                className={`btn-square p-3 rounded-2xl flex flex-col items-center gap-2 cursor-pointer transition text-center ${
+                  !selectedIssuer
+                    ? 'bg-[#1877F2]/15 text-[#1877F2] dark:text-[#60A5FA]'
+                    : 'mf-card-interactive text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                <span className="w-11 h-11 rounded-full bg-slate-200/80 dark:bg-white/10 flex items-center justify-center shrink-0">
+                  <CreditCardIcon size={20} />
+                </span>
+                <span className="text-xs font-semibold leading-tight">Padrão</span>
+              </button>
+            )}
+            {filteredIssuers.map((bank) => {
+              const active = icon === bank.iconKey;
+              return (
+                <button
+                  key={bank.id}
+                  type="button"
+                  onClick={() => handleSelectIssuer(bank)}
+                  className={`btn-square relative p-3 rounded-2xl flex flex-col items-center gap-2 cursor-pointer transition text-center ${
+                    active
+                      ? 'bg-[#1877F2]/15 text-[#1877F2] dark:text-[#60A5FA]'
+                      : 'mf-card-interactive text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  {active && (
+                    <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-[#1877F2] text-white flex items-center justify-center">
+                      <Check size={10} strokeWidth={3} />
+                    </span>
+                  )}
+                  <span
+                    className="w-11 h-11 rounded-full flex items-center justify-center shrink-0 overflow-hidden shadow-sm"
+                    style={{ backgroundColor: bank.badgeBg }}
+                  >
+                    <DynamicIcon name={bank.iconKey} size={24} />
+                  </span>
+                  <span className="text-xs font-semibold leading-tight truncate w-full">{bank.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </AppModal>
 
       <ColorPickerDialog
         isOpen={isColorPickerOpen}

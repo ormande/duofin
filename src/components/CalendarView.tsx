@@ -183,7 +183,7 @@ export function CalendarView({
   };
 
   return (
-    <div className="w-full h-[calc(100vh-130px)] min-h-[600px] flex flex-col bg-white dark:bg-[#151B28] rounded-2xl border border-slate-200/80 dark:border-white/10 shadow-xs overflow-hidden select-none">
+    <div className="w-full h-[calc(100vh-130px)] min-h-[600px] flex flex-col bg-white dark:bg-[var(--bg-surface)] rounded-2xl border border-slate-200/80 dark:border-white/10 shadow-xs overflow-hidden select-none">
       {/* Barra de Configuração do Modo do Calendário (Padrão Minhas Finanças) */}
       <div className="px-4 py-2 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 bg-slate-50/50 dark:bg-white/5">
         <div className="flex items-center gap-1.5 font-medium">
@@ -206,7 +206,7 @@ export function CalendarView({
       </div>
 
       {/* 1. CABEÇALHO DOS DIAS DA SEMANA (DOM., SEG., TER., QUA., QUI., SEX., SÁB.) */}
-      <div className="grid grid-cols-7 border-b border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-[#1E2536]/80 text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-center shrink-0">
+      <div className="mf-label grid grid-cols-7 border-b border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-[var(--bg-surface)]/80 text-[11px] font-bold text-slate-500 dark:text-slate-400 text-center shrink-0">
         {WEEKDAY_NAMES.map((weekday, idx) => (
           <div
             key={weekday}
@@ -245,7 +245,7 @@ export function CalendarView({
                 colIndex < 6 ? 'border-r border-slate-200/70 dark:border-white/5' : ''
               } ${
                 isCurrentMonth
-                  ? 'bg-white dark:bg-[#151B28]'
+                  ? 'bg-white dark:bg-[var(--bg-surface)]'
                   : 'bg-slate-50/50 dark:bg-black/15'
               }`}
             >
@@ -311,8 +311,8 @@ export function CalendarView({
                       let dotColor = 'bg-slate-400';
 
                       if (isCardExpense) {
-                        badgeBg = 'bg-purple-50 hover:bg-purple-100 text-purple-700 dark:bg-purple-950/30 dark:hover:bg-purple-950/50 dark:text-purple-300';
-                        dotColor = 'bg-[#7C3AED]';
+                        badgeBg = 'bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950/30 dark:hover:bg-blue-950/50 dark:text-blue-300';
+                        dotColor = 'bg-[#1877F2]';
                       } else if (isExpense) {
                         badgeBg = 'bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/30 dark:hover:bg-rose-950/50 dark:text-rose-300';
                         dotColor = 'bg-[#D94332]';
@@ -336,7 +336,7 @@ export function CalendarView({
                             <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
                             <span className="truncate">{tx.description}</span>
                           </div>
-                          <span className="font-bold shrink-0">{formatCurrency(tx.amount)}</span>
+                          <span className="mf-value font-bold shrink-0">{formatCurrency(tx.amount)}</span>
                         </button>
                       );
                     })}
@@ -382,7 +382,7 @@ export function CalendarView({
               className="w-full p-3 rounded-2xl bg-slate-50 dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-200/80 dark:border-white/10 flex items-center justify-between group cursor-pointer transition text-left"
             >
               <div className="flex items-center gap-3">
-                <span className="w-10 h-10 rounded-full bg-[#D94332] on-vivid text-white flex items-center justify-center shrink-0 shadow-sm">
+                <span className="mf-icon w-10 h-10 rounded-full bg-[#D94332] on-vivid text-white flex items-center justify-center shrink-0 shadow-sm">
                   <TrendingDown size={18} />
                 </span>
                 <div>
@@ -404,7 +404,7 @@ export function CalendarView({
               className="w-full p-3 rounded-2xl bg-slate-50 dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-200/80 dark:border-white/10 flex items-center justify-between group cursor-pointer transition text-left"
             >
               <div className="flex items-center gap-3">
-                <span className="w-10 h-10 rounded-full bg-[#7C3AED] on-vivid text-white flex items-center justify-center shrink-0 shadow-sm">
+                <span className="mf-icon w-10 h-10 rounded-full bg-[#1877F2] on-vivid text-white flex items-center justify-center shrink-0 shadow-sm">
                   <CardIcon size={18} />
                 </span>
                 <div>
@@ -426,7 +426,7 @@ export function CalendarView({
               className="w-full p-3 rounded-2xl bg-slate-50 dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-200/80 dark:border-white/10 flex items-center justify-between group cursor-pointer transition text-left"
             >
               <div className="flex items-center gap-3">
-                <span className="w-10 h-10 rounded-full bg-[#109868] on-vivid text-white flex items-center justify-center shrink-0 shadow-sm">
+                <span className="mf-icon w-10 h-10 rounded-full bg-[#109868] on-vivid text-white flex items-center justify-center shrink-0 shadow-sm">
                   <TrendingUp size={18} />
                 </span>
                 <div>
@@ -448,7 +448,7 @@ export function CalendarView({
               className="w-full p-3 rounded-2xl bg-slate-50 dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-200/80 dark:border-white/10 flex items-center justify-between group cursor-pointer transition text-left"
             >
               <div className="flex items-center gap-3">
-                <span className="w-10 h-10 rounded-full bg-[#F0B400] on-vivid text-white flex items-center justify-center shrink-0 shadow-sm">
+                <span className="mf-icon w-10 h-10 rounded-full bg-[#F0B400] on-vivid text-white flex items-center justify-center shrink-0 shadow-sm">
                   <ArrowLeftRight size={18} />
                 </span>
                 <div>

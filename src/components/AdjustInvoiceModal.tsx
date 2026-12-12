@@ -86,7 +86,7 @@ export function AdjustInvoiceModal({
             <div className="text-xs text-slate-500 dark:text-slate-400">
               Valor Calculado Atual
             </div>
-            <div className="text-base font-bold text-slate-800 dark:text-white">
+            <div className="mf-value text-base font-bold text-slate-800 dark:text-white">
               {formatCurrency(calculatedTotal)}
             </div>
           </div>

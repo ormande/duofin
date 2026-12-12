@@ -1,9 +1,11 @@
+import { transactionMatchesSearch } from '../lib/search';
 import React, { useMemo, useState } from 'react';
 import { addMonths, format, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import {
   ArrowLeft,
   ArrowLeftRight,
+  BarChart3,
   ChevronLeft,
   ChevronRight,
   Edit3,
@@ -17,11 +19,13 @@ import {
   Search,
   TrendingUp,
 } from 'lucide-react';
-import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts';
 import { CreditCard, Transaction, WorkspaceData } from '../types/finance';
 import { formatCurrency } from '../lib/financeUtils';
 import { DynamicIcon } from '../lib/icons';
 import { CardTile, CardStats } from './CardTile';
+import { CardAnalysisModal } from './CardAnalysisModal';
+import { groupByRecurrence, RecurrenceDonut } from './ui/RecurrenceDonut';
+import { Collapse } from '../lib/motion';
 
 interface CardDetailsPageProps {
   card: CreditCard;
@@ -43,11 +47,6 @@ interface CardDetailsPageProps {
   onInstallmentInvoice?: () => void;
 }
 
-const RECURRENCE_LABELS: Record<string, { label: string; color: string }> = {
-  single: { label: 'Única', color: '#1877F2' },
-  installment: { label: 'Parcelada', color: '#7C3AED' },
-  fixed: { label: 'Fixa', color: '#F59E0B' },
-};
 
 /** Página "Detalhes do cartão" (estrutura inicial; configurações detalhadas virão depois). */
 export function CardDetailsPage({
@@ -73,6 +72,7 @@ export function CardDetailsPage({
   const [isSearching, setIsSearching] = useState(false);
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string | null>(null);
   const [showConciliateNotice, setShowConciliateNotice] = useState(false);
+  const [isAnalysisOpen, setIsAnalysisOpen] = useState(false);
 
   const monthDate = parseISO(`${selectedMonth}-01`);
   const monthName = (() => {
@@ -86,16 +86,9 @@ export function CardDetailsPage({
   const displayedTxs = useMemo(() => {
     return invoiceTx.filter((t) => {
       if (selectedCategoryFilter && t.categoryId !== selectedCategoryFilter) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        return (
-          t.description.toLowerCase().includes(q) ||
-          String(t.amount).includes(q)
-        );
-      }
-      return true;
+      return transactionMatchesSearch(searchQuery, t, workspace);
     });
-  }, [invoiceTx, selectedCategoryFilter, searchQuery]);
+  }, [invoiceTx, selectedCategoryFilter, searchQuery, workspace]);
 
   // Ranking de categorias (despesas da fatura, descontando estornos)
   const ranking = useMemo(() => {
@@ -116,21 +109,11 @@ export function CardDetailsPage({
       .slice(0, 6);
   }, [invoiceTx, workspace.categories]);
 
-  // Despesas por recorrência
-  const recurrence = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const t of invoiceTx) {
-      if (t.isRefund) continue;
-      const key = t.recurrenceType || 'single';
-      map.set(key, (map.get(key) || 0) + t.amount);
-    }
-    return Array.from(map.entries()).map(([key, value]) => ({
-      key,
-      value,
-      ...RECURRENCE_LABELS[key],
-    }));
-  }, [invoiceTx]);
-  const recurrenceTotal = recurrence.reduce((a, b) => a + b.value, 0);
+  // Despesas por recorrência (mesmo gráfico do Resumo)
+  const recurrence = useMemo(
+    () => groupByRecurrence(invoiceTx.filter((t) => !t.isRefund), (t) => t.amount),
+    [invoiceTx]
+  );
 
   const shortcuts = [
     {
@@ -163,6 +146,11 @@ export function CardDetailsPage({
       icon: TrendingUp,
       onClick: () => onViewEvolution?.(),
     },
+    {
+      label: 'Análise',
+      icon: BarChart3,
+      onClick: () => setIsAnalysisOpen(true),
+    },
   ];
 
   const iconBtn =
@@ -183,7 +171,7 @@ export function CardDetailsPage({
           />
 
           {/* Atalhos Rápidos */}
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-5 gap-2">
             {shortcuts.map(({ label, icon: Icon, onClick }) => (
               <button
                 key={label}
@@ -200,11 +188,11 @@ export function CardDetailsPage({
           </div>
 
           {/* Card de Conciliação Rápida */}
-          {showConciliateNotice && (
+          <Collapse open={showConciliateNotice}>
             <div className="rounded-2xl p-4 bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-900/40 text-xs text-teal-900 dark:text-teal-100 flex items-start justify-between gap-3">
               <div>
                 <div className="font-bold text-sm">Conciliação da Fatura</div>
-                <div className="mt-1">
+                <div className="mf-value mt-1">
                   Total de {invoiceTx.length} lançamentos contabilizados, somando{' '}
                   <strong>{formatCurrency(stats.monthInvoiceTotal)}</strong>. Se o total da sua
                   fatura no app bancário for diferente, use <strong>Reajustar fatura</strong> para
@@ -219,10 +207,10 @@ export function CardDetailsPage({
                 Fechar
               </button>
             </div>
-          )}
+          </Collapse>
 
           {/* Ranking categorias */}
-          <div className="rounded-[24px] border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#1E2536] p-4">
+          <div className="rounded-[24px] border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[var(--bg-surface)] p-4">
             <div className="flex items-start justify-between">
               <div>
                 <div className="text-sm font-medium text-slate-800 dark:text-white">
@@ -264,12 +252,12 @@ export function CardDetailsPage({
                     }
                     className={`w-full flex items-center gap-3 p-1 rounded-xl text-left cursor-pointer transition ${
                       selectedCategoryFilter === r.id
-                        ? 'bg-slate-100 dark:bg-white/10 ring-1 ring-[#1877F2]'
+                        ? 'bg-slate-100 dark:bg-white/10 shadow-[0_4px_16px_rgba(24,119,242,0.45)]'
                         : 'hover:bg-slate-50 dark:hover:bg-white/5'
                     }`}
                   >
                     <span
-                      className="w-7 h-7 rounded-full flex items-center justify-center text-white shrink-0"
+                      className="mf-icon w-7 h-7 rounded-full flex items-center justify-center text-white shrink-0"
                       style={{ backgroundColor: r.cat?.color || '#7C3AED' }}
                     >
                       <DynamicIcon name={r.cat?.icon || 'Tag'} size={13} />
@@ -277,7 +265,7 @@ export function CardDetailsPage({
                     <div className="flex-1 min-w-0">
                       <div className="flex justify-between text-[11px] text-slate-600 dark:text-slate-300">
                         <span className="truncate">{r.cat?.name || 'Geral'}</span>
-                        <span className="shrink-0 ml-2">
+                        <span className="mf-value shrink-0 ml-2">
                           {formatCurrency(r.amount)} · {r.pct}%
                         </span>
                       </div>
@@ -298,62 +286,22 @@ export function CardDetailsPage({
           </div>
 
           {/* Despesas por recorrência */}
-          <div className="rounded-[24px] border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#1E2536] p-4">
+          <div className="rounded-[24px] border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[var(--bg-surface)] p-4">
             <div className="text-sm font-medium text-slate-800 dark:text-white">
               Despesas por recorrência
             </div>
-            <div className="mt-3 h-40 relative">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={
-                      recurrenceTotal > 0
-                        ? recurrence
-                        : [{ key: 'empty', value: 1, label: '', color: '#CBD5E1' }]
-                    }
-                    dataKey="value"
-                    innerRadius={46}
-                    outerRadius={68}
-                    stroke="none"
-                  >
-                    {(recurrenceTotal > 0
-                      ? recurrence
-                      : [{ key: 'empty', color: '#CBD5E1' }]
-                    ).map((r) => (
-                      <Cell key={r.key} fill={r.color} fillOpacity={recurrenceTotal > 0 ? 1 : 0.5} />
-                    ))}
-                  </Pie>
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                <span className="text-xs font-semibold text-slate-800 dark:text-white">
-                  {formatCurrency(recurrenceTotal)}
-                </span>
-                <span className="text-[10px] text-slate-500 dark:text-slate-400">Total</span>
-              </div>
+            <div className="mt-3">
+              <RecurrenceDonut data={recurrence} emptyText="Nenhuma despesa nesta fatura" />
             </div>
-            {recurrenceTotal > 0 && (
-              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">
-                {recurrence.map((r) => (
-                  <span key={r.key} className="flex items-center gap-1.5">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full"
-                      style={{ backgroundColor: r.color }}
-                    />
-                    {r.label}: {formatCurrency(r.value)}
-                  </span>
-                ))}
-              </div>
-            )}
           </div>
         </div>
 
         {/* Coluna direita: Extrato */}
         <div className="relative min-h-[420px] lg:min-h-0 min-w-0 self-stretch">
-        <div className="absolute inset-0 rounded-[24px] border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#1E2536] flex flex-col min-h-0 min-w-0">
+        <div className="absolute inset-0 rounded-[24px] border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[var(--bg-surface)] flex flex-col min-h-0 min-w-0">
           <div className="flex items-center justify-between px-5 pt-4 pb-3 gap-2">
             <div className="flex items-center gap-2">
-              <h3 className="text-sm font-medium text-slate-800 dark:text-white">Extrato</h3>
+              <h3 className="mf-title text-sm font-medium text-slate-800 dark:text-white">Extrato</h3>
               <span className="text-xs text-slate-400">({displayedTxs.length})</span>
             </div>
 
@@ -370,7 +318,7 @@ export function CardDetailsPage({
           </div>
 
           {/* Barra de Busca quando ativa */}
-          {isSearching && (
+          <Collapse open={isSearching}>
             <div className="px-5 pb-2">
               <input
                 type="text"
@@ -381,7 +329,7 @@ export function CardDetailsPage({
                 className="w-full text-xs rounded-xl bg-slate-100 dark:bg-white/5 px-3 py-2 text-slate-800 dark:text-slate-200 placeholder-slate-400 focus:outline-hidden"
               />
             </div>
-          )}
+          </Collapse>
 
           {/* Filtro ativo aviso */}
           {selectedCategoryFilter && (
@@ -423,7 +371,7 @@ export function CardDetailsPage({
                     className="w-full px-3 py-3 flex items-center gap-3 text-left hover:bg-slate-50 dark:hover:bg-white/5 rounded-xl cursor-pointer"
                   >
                     <span
-                      className="w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0"
+                      className="mf-icon w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0"
                       style={{ backgroundColor: cat?.color || '#7C3AED' }}
                     >
                       <DynamicIcon name={cat?.icon || 'CreditCard'} size={16} />
@@ -439,7 +387,7 @@ export function CardDetailsPage({
                       </div>
                     </div>
                     <div
-                      className={`text-sm font-semibold whitespace-nowrap ${
+                      className={`mf-value text-sm font-semibold whitespace-nowrap ${
                         tx.isRefund ? 'text-[#109868]' : 'text-[#D94332]'
                       }`}
                     >
@@ -454,6 +402,13 @@ export function CardDetailsPage({
         </div>
         </div>
       </div>
+      <CardAnalysisModal
+        isOpen={isAnalysisOpen}
+        onClose={() => setIsAnalysisOpen(false)}
+        card={card}
+        selectedMonth={selectedMonth}
+        workspace={workspace}
+      />
     </div>
   );
 }

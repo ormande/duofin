@@ -14,6 +14,7 @@ import {
   getEffectiveTransactionAmount,
 } from '../lib/financeUtils';
 import { DynamicIcon } from '../lib/icons';
+import { budgetLinkedTransactions, budgetSpent } from '../lib/budgetUtils';
 import { AppModal } from './ui/AppModal';
 import { AppSelect } from './ui/AppSelect';
 import { CurrencyInput } from './ui/CurrencyInput';
@@ -110,7 +111,7 @@ export function BudgetsView({
   };
 
   const allowedCards = workspace.cards.filter(
-    (c) => c.owner === 'both' || c.owner === sessionRole
+    (c) => (c.owner === 'both' || c.owner === sessionRole) && (!c.archivedAt || c.id === targetId)
   );
 
   const targetOptions =
@@ -142,7 +143,7 @@ export function BudgetsView({
       {/* Header Solid Card */}
       <div className="mf-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-base sm:text-lg font-extrabold text-white">
+          <h2 className="mf-page-title text-base sm:text-lg font-extrabold text-white">
             Orçamentos mensais
           </h2>
           <p className="text-xs text-slate-400">
@@ -153,7 +154,7 @@ export function BudgetsView({
         <button
           type="button"
           onClick={openCreate}
-          className="px-4 py-2.5 rounded-xl btn-vivid-blue text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer"
+          className="px-4 py-2.5 rounded-xl btn-vivid-blue text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
         >
           <Plus size={15} />
           Novo orçamento
@@ -166,7 +167,7 @@ export function BudgetsView({
           <div className="w-14 h-14 rounded-full bg-[#1877F2]/15 text-[#1877F2] flex items-center justify-center mx-auto">
             <PieChart size={26} />
           </div>
-          <h3 className="text-base font-extrabold text-white">
+          <h3 className="mf-title text-base font-extrabold text-white">
             Nenhum orçamento definido
           </h3>
           <p className="text-xs text-slate-400 max-w-md mx-auto">
@@ -184,36 +185,8 @@ export function BudgetsView({
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {workspace.budgets.map((bgt) => {
-            const linkedTransactions = workspace.transactions.filter((tx) => {
-              if (tx.type !== 'expense') return false;
-              // Padrão Minhas Finanças: compras no cartão abatem imediatamente do teto
-              // da categoria no mês da compra (preventivo), enquanto orçamentos de cartão acompanham a fatura
-              const purchaseMonth = (tx.purchaseDate || tx.registrationDate).slice(0, 7);
-              const invoiceMonthRef = tx.invoiceMonth || tx.dueDate.slice(0, 7);
-              const refMonth =
-                bgt.scopeType === 'card'
-                  ? invoiceMonthRef
-                  : purchaseMonth;
-
-              if (refMonth !== selectedMonth) return false;
-              if (bgt.scopeType === 'category') {
-                return (
-                  tx.categoryId === bgt.targetId || tx.subcategoryId === bgt.targetId
-                );
-              }
-              if (bgt.scopeType === 'tag') {
-                return tx.tags.includes(bgt.targetId);
-              }
-              if (bgt.scopeType === 'card') {
-                return tx.cardId === bgt.targetId;
-              }
-              return false;
-            });
-
-            const totalSpent = linkedTransactions.reduce(
-              (acc, tx) => acc + getEffectiveTransactionAmount(tx, bgt.ownerFilter),
-              0
-            );
+            const linkedTransactions = budgetLinkedTransactions(bgt, workspace.transactions, selectedMonth);
+            const totalSpent = budgetSpent(bgt, workspace.transactions, selectedMonth);
 
             const pct =
               bgt.monthlyLimit > 0
@@ -229,7 +202,7 @@ export function BudgetsView({
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-3 min-w-0">
                     <span
-                      className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm"
+                      className="mf-icon w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm"
                       style={{ backgroundColor: bgt.color }}
                     >
                       <DynamicIcon name={bgt.icon} size={18} />
@@ -273,10 +246,10 @@ export function BudgetsView({
                 <div className="p-3.5 rounded-xl bg-black/20 border border-white/10 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div>
-                      <div className="text-[10px] font-bold uppercase text-slate-400">
+                      <div className="mf-label text-[10px] font-bold text-slate-400">
                         Utilizado no mês
                       </div>
-                      <div className="text-base sm:text-lg font-extrabold text-white">
+                      <div className="mf-value text-base sm:text-lg font-extrabold text-white">
                         {formatCurrency(totalSpent)}{' '}
                         <span className="text-xs font-normal text-slate-400">
                           de {formatCurrency(bgt.monthlyLimit)}
@@ -361,7 +334,7 @@ export function BudgetsView({
                                 {formatDateBR(tx.dueDate)}
                               </div>
                             </div>
-                            <div className="font-extrabold text-[#D94332] whitespace-nowrap">
+                            <div className="mf-value font-extrabold text-[#D94332] whitespace-nowrap">
                               {formatCurrency(
                                 getEffectiveTransactionAmount(tx, bgt.ownerFilter)
                               )}
@@ -388,7 +361,7 @@ export function BudgetsView({
         <form onSubmit={handleSave} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+              <label className="mf-label block text-xs font-semibold text-slate-300 mb-1.5">
                 Nome do orçamento
               </label>
               <input
@@ -443,7 +416,7 @@ export function BudgetsView({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+              <label className="mf-label block text-xs font-semibold text-slate-300 mb-1.5">
                 Alerta ao atingir: {alertPercent}%
               </label>
               <input

@@ -53,7 +53,7 @@ function CategoryField({
       <div className="text-xs text-slate-500 dark:text-slate-400 mb-1.5">{label}</div>
       <div className="relative flex items-center gap-3">
         <span
-          className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0"
+          className="mf-icon w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0"
           style={{ backgroundColor: current?.color || '#5C6BC0' }}
         >
           <DynamicIcon name={current?.icon || 'Shapes'} size={18} />
@@ -97,7 +97,7 @@ export function RefundModal({
   onSave,
 }: RefundModalProps) {
   const cards = useMemo(
-    () => workspace.cards.filter((c) => c.owner === 'both' || c.owner === sessionRole),
+    () => workspace.cards.filter((c) => !c.archivedAt && (c.owner === 'both' || c.owner === sessionRole)),
     [workspace.cards, sessionRole]
   );
   const accounts = useMemo(

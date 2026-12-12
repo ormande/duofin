@@ -88,10 +88,10 @@ export function CategoryEvolutionModal({
         {/* Total Consolidado */}
         <div className="p-4 rounded-2xl bg-black/30 border border-white/10 flex items-center justify-between">
           <div>
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            <div className="mf-label text-[10px] font-bold text-slate-400">
               Patrimônio Total Somado
             </div>
-            <div className="text-xl sm:text-2xl font-extrabold text-white mt-0.5">
+            <div className="mf-value text-xl sm:text-2xl font-extrabold text-white mt-0.5">
               {formatCurrency(grandTotal)}
             </div>
           </div>
@@ -113,7 +113,7 @@ export function CategoryEvolutionModal({
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
                     <div
-                      className="w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm"
+                      className="mf-icon w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm"
                       style={{ backgroundColor: cat.color }}
                     >
                       <DynamicIcon name={cat.icon} size={16} />
@@ -130,7 +130,7 @@ export function CategoryEvolutionModal({
 
                   <div className="text-right">
                     <div
-                      className={`text-base font-extrabold ${
+                      className={`mf-value text-base font-extrabold ${
                         total >= 0 ? 'text-[#109868]' : 'text-[#D94332]'
                       }`}
                     >
@@ -152,7 +152,7 @@ export function CategoryEvolutionModal({
                       className="flex items-center justify-between text-xs text-slate-300 py-1"
                     >
                       <span className="truncate pr-2">{a.name}</span>
-                      <span className="font-semibold whitespace-nowrap text-white">
+                      <span className="mf-value font-semibold whitespace-nowrap text-white">
                         {formatCurrency(balancesByAccount.get(a.id) || 0)}
                       </span>
                     </div>

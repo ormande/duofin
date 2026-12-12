@@ -172,7 +172,7 @@ export function GoalsView({
       {/* Header Solid Card */}
       <div className="mf-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-base sm:text-lg font-extrabold text-white">
+          <h2 className="mf-page-title text-base sm:text-lg font-extrabold text-white">
             Objetivos & metas financeiras
           </h2>
           <p className="text-xs text-slate-400">
@@ -183,7 +183,7 @@ export function GoalsView({
         <button
           type="button"
           onClick={openCreateGoal}
-          className="px-4 py-2.5 rounded-xl btn-vivid-blue text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer"
+          className="px-4 py-2.5 rounded-xl btn-vivid-blue text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
         >
           <Plus size={15} />
           Novo objetivo
@@ -196,7 +196,7 @@ export function GoalsView({
           <div className="w-14 h-14 rounded-full bg-[#109868]/15 text-[#109868] flex items-center justify-center mx-auto">
             <Target size={26} />
           </div>
-          <h3 className="text-base font-extrabold text-white">
+          <h3 className="mf-title text-base font-extrabold text-white">
             Nenhum objetivo cadastrado
           </h3>
           <p className="text-xs text-slate-400 max-w-md mx-auto">
@@ -239,7 +239,7 @@ export function GoalsView({
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-3 min-w-0">
                     <span
-                      className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm"
+                      className="mf-icon w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm"
                       style={{ backgroundColor: goal.color }}
                     >
                       <DynamicIcon name={goal.icon} size={18} />
@@ -284,18 +284,18 @@ export function GoalsView({
                 <div className="p-3.5 rounded-xl bg-black/20 border border-white/10 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <div>
-                      <div className="text-[10px] font-bold uppercase text-slate-400">
+                      <div className="mf-label text-[10px] font-bold text-slate-400">
                         Acumulado
                       </div>
-                      <div className="text-lg font-extrabold text-[#109868]">
+                      <div className="mf-value text-lg font-extrabold text-[#109868]">
                         {formatCurrency(currentSaved)}
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="text-[10px] font-bold uppercase text-slate-400">
+                      <div className="mf-label text-[10px] font-bold text-slate-400">
                         Meta ({pct}%)
                       </div>
-                      <div className="text-base font-extrabold text-white">
+                      <div className="mf-value text-base font-extrabold text-white">
                         {formatCurrency(goal.targetAmount)}
                       </div>
                     </div>
@@ -311,7 +311,7 @@ export function GoalsView({
                     />
                   </div>
 
-                  <div className="flex justify-between text-[11px] text-slate-400">
+                  <div className="mf-value flex justify-between text-[11px] text-slate-400">
                     <span>Inicial: {formatCurrency(goal.initialAmount)}</span>
                     <span>Faltam: {formatCurrency(remaining)}</span>
                   </div>
@@ -320,7 +320,7 @@ export function GoalsView({
                 {/* Histórico de Depósitos */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                    <span className="mf-label text-[11px] font-bold text-slate-400 flex items-center gap-1.5">
                       <TrendingUp size={13} className="text-[#109868]" />
                       Depósitos ({goal.contributions.length})
                     </span>
@@ -342,8 +342,6 @@ export function GoalsView({
                   ) : (
                     <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
                       {goal.contributions.map((c) => {
-                        const memberName =
-                          c.member === sessionRole ? myMember.name : partnerMember.name;
                         return (
                           <div
                             key={c.id}
@@ -351,8 +349,7 @@ export function GoalsView({
                           >
                             <div className="min-w-0">
                               <div className="font-bold text-white truncate">
-                                {c.notes || 'Depósito'} •{' '}
-                                <span className="text-[#1877F2]">{memberName}</span>
+                                {c.notes || 'Depósito'}
                               </div>
                               <div className="text-[10px] text-slate-400">
                                 {formatDateBR(c.date)} • {workspace.accounts.find((a) => a.id === c.accountId)?.name || 'Origem legada'}
@@ -360,7 +357,7 @@ export function GoalsView({
                             </div>
 
                             <div className="flex items-center gap-1.5 shrink-0">
-                              <span className="font-extrabold text-[#109868] whitespace-nowrap">
+                              <span className="mf-value font-extrabold text-[#109868] whitespace-nowrap">
                                 +{formatCurrency(c.amount)}
                               </span>
                               <button
@@ -402,7 +399,7 @@ export function GoalsView({
         <form onSubmit={handleSaveGoalForm} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+              <label className="mf-label block text-xs font-semibold text-slate-300 mb-1.5">
                 Nome do objetivo
               </label>
               <input
@@ -524,7 +521,7 @@ export function GoalsView({
           })()}
 
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+            <label className="mf-label block text-xs font-semibold text-slate-300 mb-1.5">
               Observação (Opcional)
             </label>
             <input

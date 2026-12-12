@@ -1,17 +1,16 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { Pop } from './lib/motion';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { format, addMonths, subMonths, parseISO } from 'date-fns';
 import {
   AccountCategory,
   BankAccount,
   Budget,
   Category,
-  CoupleMember,
   CreditCard,
   CreditCardMonth,
   FinancialGoal,
   GlobalViewFilter,
   InvoicePayment,
-  MovementApproval,
   PaymentMethod,
   PersonRole,
   SeriesDeleteScope,
@@ -57,12 +56,22 @@ import { LegendModal } from './components/LegendModal';
 import { InvestmentEvolutionModal } from './components/InvestmentEvolutionModal';
 import { CategoryEvolutionModal } from './components/CategoryEvolutionModal';
 import { ReorderAccountsModal } from './components/ReorderAccountsModal';
-import { GroupAccountsModal } from './components/GroupAccountsModal';
 import { AppCheckbox } from './components/ui/AppCheckbox';
 import { AppSwitch } from './components/ui/AppSwitch';
 import { Topbar, TopbarMenuContext } from './components/Topbar';
 import { ProfileModal } from './components/ProfileModal';
+import { DashboardLayoutModal } from './components/DashboardLayoutModal';
+import { BalanceProjectionModal } from './components/BalanceProjectionModal';
+import { ChangeCategoriesModal } from './components/ChangeCategoriesModal';
+import { StatisticsModal } from './components/StatisticsModal';
+import { StatementSettingsModal } from './components/StatementSettingsModal';
+import { BalanceSettingsModal } from './components/BalanceSettingsModal';
+import { ReorderCardsModal } from './components/ReorderCardsModal';
+import { loadBalancePrefs, saveBalancePrefs } from './lib/balancePrefs';
+import { loadStatementPrefs, saveStatementPrefs } from './lib/statementPrefs';
+import { DashboardLayout, loadDashboardLayout, saveDashboardLayout } from './lib/dashboardLayout';
 import { getTopbarConfig, TxSubTab } from './lib/topbarConfig';
+import { withIssuerColors } from './lib/bankLogos';
 import {
   LayoutDashboard,
   ListOrdered,
@@ -85,9 +94,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Menu,
-  KeyRound,
   Copy,
-  Check,
   TrendingDown,
   TrendingUp,
   ArrowLeftRight,
@@ -111,6 +118,7 @@ import {
 } from 'lucide-react';
 
 const THEME_STORAGE_KEY = 'financas_pro_casal_theme';
+const OVERDRAFT_STORAGE_KEY = 'kofre_include_overdraft_in_totals';
 const SIDEBAR_COLLAPSED_KEY = 'duofin_sidebar_collapsed';
 
 export function App() {
@@ -169,6 +177,9 @@ export function App() {
   // Triggers para criação rápida na aba de cartões
   const [triggerOpenNewCard, setTriggerOpenNewCard] = useState(0);
   const [triggerOpenRefund, setTriggerOpenRefund] = useState(0);
+  const [triggerArchivedCards, setTriggerArchivedCards] = useState(0);
+  const [triggerCardHistory, setTriggerCardHistory] = useState(0);
+  const [triggerCardEvolution, setTriggerCardEvolution] = useState(0);
 
   // Estado para transformação da Topbar no Desktop (DetailsHeader - Minhas Finanças)
   const [activeCardDetail, setActiveCardDetail] = useState<{
@@ -184,9 +195,12 @@ export function App() {
     if (activeTab !== 'cards') {
       if (triggerOpenNewCard !== 0) setTriggerOpenNewCard(0);
       if (triggerOpenRefund !== 0) setTriggerOpenRefund(0);
+      if (triggerArchivedCards !== 0) setTriggerArchivedCards(0);
+      if (triggerCardHistory !== 0) setTriggerCardHistory(0);
+      if (triggerCardEvolution !== 0) setTriggerCardEvolution(0);
       setActiveCardDetail(null);
     }
-  }, [activeTab, triggerOpenNewAccount, triggerOpenNewCard, triggerOpenRefund]);
+  }, [activeTab, triggerOpenNewAccount, triggerOpenNewCard, triggerOpenRefund, triggerArchivedCards, triggerCardHistory, triggerCardEvolution]);
 
   // A busca da topbar pertence à seção atual: limpa ao trocar de aba
   useEffect(() => {
@@ -195,28 +209,88 @@ export function App() {
 
   // Filtros rápidos e configurações de visualização de Contas (Imagem 2)
   const [filterInvestmentsOnly, setFilterInvestmentsOnly] = useState(false);
-  const [includeOverdraftInTotals, setIncludeOverdraftInTotals] = useState(false);
+  const [includeOverdraftInTotals, setIncludeOverdraftInTotals] = useState(() => {
+    try {
+      return localStorage.getItem(OVERDRAFT_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(OVERDRAFT_STORAGE_KEY, includeOverdraftInTotals ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }, [includeOverdraftInTotals]);
   const [accountSortMode, setAccountSortMode] = useState<
     'custom' | 'alpha' | 'highest_balance' | 'lowest_balance'
   >('custom');
 
   // Modais acionados pelo Menu de Opções
-  const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
   const [isInvestmentEvolutionModalOpen, setIsInvestmentEvolutionModalOpen] = useState(false);
   const [isCategoryEvolutionModalOpen, setIsCategoryEvolutionModalOpen] = useState(false);
   const [isCalculatorModalOpen, setIsCalculatorModalOpen] = useState(false);
+  // Resumo configurável (cards visíveis e ordem), salvo neste navegador.
+  const [dashboardLayout, setDashboardLayout] = useState<DashboardLayout>(loadDashboardLayout);
+  const [isDashboardLayoutOpen, setIsDashboardLayoutOpen] = useState(false);
+  // Modo privado do Resumo (valores ocultos), lembrado neste navegador.
+  const [privateMode, setPrivateMode] = useState(() => {
+    try {
+      return localStorage.getItem('kofre_private_mode') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const togglePrivateMode = () =>
+    setPrivateMode((prev) => {
+      try {
+        localStorage.setItem('kofre_private_mode', prev ? '0' : '1');
+      } catch {
+        // sem armazenamento: vale só nesta sessão
+      }
+      return !prev;
+    });
+  const [balanceDetailTrigger, setBalanceDetailTrigger] = useState(0);
+  const [isProjectionOpen, setIsProjectionOpen] = useState(false);
+  const [isChangeCategoriesOpen, setIsChangeCategoriesOpen] = useState(false);
+  const [isStatisticsOpen, setIsStatisticsOpen] = useState(false);
+  const [statementPrefs, setStatementPrefs] = useState(loadStatementPrefs);
+  const [isStatementSettingsOpen, setIsStatementSettingsOpen] = useState(false);
+  const [balancePrefs, setBalancePrefs] = useState(loadBalancePrefs);
+  const [isBalanceSettingsOpen, setIsBalanceSettingsOpen] = useState(false);
+  // Cartões: lista simples (lembrada), faturas atuais e ordem.
+  const [cardsSimpleList, setCardsSimpleList] = useState(() => {
+    try {
+      return localStorage.getItem('kofre_cards_simple_list') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [cardsCurrentInvoices, setCardsCurrentInvoices] = useState(false);
+  const [isReorderCardsOpen, setIsReorderCardsOpen] = useState(false);
+  const [showStatementEvolution, setShowStatementEvolution] = useState(() => {
+    try {
+      return localStorage.getItem('kofre_statement_evolution') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [isLegendModalOpen, setIsLegendModalOpen] = useState(false);
   const [isReorderModalOpen, setIsReorderModalOpen] = useState(false);
 
   // Mobile Left Navigation Drawer & FAB Speed Dial
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
-  const [copiedTokenBadge, setCopiedTokenBadge] = useState(false);
 
   // Floating Toast Notification
   const [toast, setToast] = useState<{
     message: string;
     type: 'success' | 'info' | 'warning';
   } | null>(null);
+  // Aviso flutuante com saída animada: mantém o último conteúdo enquanto some.
+  const lastToast = useRef(toast);
+  if (toast) lastToast.current = toast;
+  const shownToast = toast ?? lastToast.current;
 
   useEffect(() => {
     if (toast) {
@@ -234,6 +308,10 @@ export function App() {
       root.classList.remove('light');
       root.classList.add('dark');
     }
+    // Favicon e cor da barra do navegador acompanham o tema do app.
+    // (O ícone do app instalado é fixo: o sistema não troca por tema.)
+    document.getElementById('app-favicon')?.setAttribute('href', theme === 'light' ? '/icon.svg' : '/favicon-dark.svg');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#F5F7FA' : '#0C0E11');
     try {
       localStorage.setItem(THEME_STORAGE_KEY, theme);
     } catch {
@@ -278,7 +356,7 @@ export function App() {
 
   const syncFromCloud = useCallback(async () => {
     const res = await loadWorkspaceFromCloudOrLocal();
-    setWorkspace(res.data);
+    setWorkspace(withIssuerColors(res.data));
     setCloudConnected(res.cloudConnected);
   }, []);
 
@@ -300,7 +378,7 @@ export function App() {
 
   const persistWorkspace = useCallback((nextData: WorkspaceData): boolean | Promise<boolean> => {
     const reconciled = {
-      ...nextData,
+      ...withIssuerColors(nextData),
       transactions: reconcileInvoiceTransactionStatuses(
         nextData.transactions, nextData.invoicePayments, nextData.creditCardMonths || []
       ),
@@ -352,17 +430,7 @@ export function App() {
       ? session?.name || 'Eu'
       : storedMeMember.name,
   };
-  const partnerMember = workspace.members.find((m) => m.role === 'partner') || {
-    id: 'member-partner',
-    name: 'Membro 2',
-    role: 'partner' as const,
-    avatarColor: '#EC4899',
-    email: '',
-    isRegistered: false,
-  };
 
-  const isMeRegistered = Boolean(meMember.isRegistered);
-  const isPartnerRegistered = false;
 
   // Garantir que viewFilter nunca fique preso no escopo privado do outro parceiro
   useEffect(() => {
@@ -371,22 +439,9 @@ export function App() {
     }
   }, [session, viewFilter]);
 
-  // Helper: Checa se uma transação é do casal / compartilhada
-  const isCoupleMovement = (tx: Partial<Transaction>) => {
-    if (tx.responsibility === 'split') return true;
-    if (tx.accountId) {
-      const acc = workspace.accounts.find((a) => a.id === tx.accountId);
-      if (acc && acc.owner === 'both') return true;
-    }
-    if (tx.cardId) {
-      const card = workspace.cards.find((c) => c.id === tx.cardId);
-      if (card && card.owner === 'both') return true;
-    }
-    return false;
-  };
 
   // =========================================================================
-  // CRUD HANDLERS: TRANSACTIONS COM SISTEMA DE APROVAÇÕES
+  // CRUD HANDLERS: TRANSACTIONS
   // =========================================================================
 
   const handleOpenNewTx = (
@@ -420,38 +475,6 @@ export function App() {
 
   const handleSaveNewTransactions = (newItems: Transaction[]) => {
     if (!session) return false;
-    const isShared = newItems.some(isCoupleMovement);
-
-    // Se for movimentação do casal e ambos estiverem cadastrados, envia para aprovação
-    if (isShared && isMeRegistered && isPartnerRegistered) {
-      const otherRole = session.role === 'me' ? 'partner' : 'me';
-      const otherName = otherRole === 'me' ? meMember.name : partnerMember.name;
-
-      const newApproval: MovementApproval = {
-        id: `appr-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-        action: 'create',
-        targetType: 'transaction',
-        requestedBy: session.role,
-        createdAt: format(new Date(), 'yyyy-MM-dd HH:mm'),
-        status: 'pending',
-        description: `${
-          newItems[0].type === 'expense' ? 'Despesa' : 'Receita'
-        } do Casal: ${newItems[0].description} (${formatCurrency(newItems[0].amount)})`,
-        amount: newItems[0].amount,
-        payload: newItems,
-      };
-
-      persistWorkspace({
-        ...workspace,
-        approvals: [newApproval, ...(workspace.approvals || [])],
-      });
-
-      setToast({
-        message: `Movimentação enviada para aprovação de ${otherName} na aba 'Aprovações'!`,
-        type: 'info',
-      });
-      return true;
-    }
 
     if (persistWorkspace({
       ...workspace,
@@ -470,38 +493,6 @@ export function App() {
     scope: SeriesEditScope
   ) => {
     if (!session) return false;
-    const isShared = isCoupleMovement(originalTx) || isCoupleMovement(updatedFields);
-
-    if (isShared && isMeRegistered && isPartnerRegistered) {
-      const otherRole = session.role === 'me' ? 'partner' : 'me';
-      const otherName = otherRole === 'me' ? meMember.name : partnerMember.name;
-
-      const newApproval: MovementApproval = {
-        id: `appr-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-        action: 'edit',
-        targetType: 'transaction',
-        requestedBy: session.role,
-        createdAt: format(new Date(), 'yyyy-MM-dd HH:mm'),
-        status: 'pending',
-        description: `Edição em conta do casal: ${originalTx.description} (${formatCurrency(
-          updatedFields.amount ?? originalTx.amount
-        )})`,
-        amount: updatedFields.amount ?? originalTx.amount,
-        payload: { originalTx, updatedFields, scope },
-        originalPayload: originalTx,
-      };
-
-      persistWorkspace({
-        ...workspace,
-        approvals: [newApproval, ...(workspace.approvals || [])],
-      });
-
-      setToast({
-        message: `Alteração compartilhada enviada para aprovação de ${otherName}!`,
-        type: 'info',
-      });
-      return true;
-    }
 
     const nextTransactions = workspace.transactions.map((item) => {
       if (item.id === originalTx.id) {
@@ -571,38 +562,6 @@ export function App() {
     scope: SeriesDeleteScope
   ) => {
     if (!session) return;
-    const isShared = isCoupleMovement(targetTx);
-
-    if (isShared && isMeRegistered && isPartnerRegistered) {
-      const otherRole = session.role === 'me' ? 'partner' : 'me';
-      const otherName = otherRole === 'me' ? meMember.name : partnerMember.name;
-
-      const newApproval: MovementApproval = {
-        id: `appr-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-        action: 'delete',
-        targetType: 'transaction',
-        requestedBy: session.role,
-        createdAt: format(new Date(), 'yyyy-MM-dd HH:mm'),
-        status: 'pending',
-        description: `Exclusão de conta do casal: ${targetTx.description} (${formatCurrency(
-          targetTx.amount
-        )})`,
-        amount: targetTx.amount,
-        payload: { targetTx, scope },
-        originalPayload: targetTx,
-      };
-
-      persistWorkspace({
-        ...workspace,
-        approvals: [newApproval, ...(workspace.approvals || [])],
-      });
-
-      setToast({
-        message: `Pedido de exclusão enviado para aprovação de ${otherName}!`,
-        type: 'info',
-      });
-      return;
-    }
 
     const nextTransactions = workspace.transactions.filter((item) => {
       if (scope === 'only_this' || !targetTx.seriesId) {
@@ -654,169 +613,10 @@ export function App() {
   };
 
   // =========================================================================
-  // APPROVAL ACTIONS (Aprovar / Recusar / Cancelar — Inclui Partner Join!)
-  // =========================================================================
-
-  const handleApproveMovement = (approval: MovementApproval) => {
-    if (!session) return;
-    let nextTransactions = [...workspace.transactions];
-    let nextAccounts = [...workspace.accounts];
-    let nextMembers = [...workspace.members];
-    let nextRegisteredUsers = [...(workspace.registeredUsers || [])];
-
-    if (approval.targetType === 'partner_join') {
-      // Aprovar entrada do 2º parceiro na sala!
-      nextMembers = nextMembers.map((m) =>
-        m.role === 'partner'
-          ? {
-              ...m,
-              name: approval.payload?.name || m.name,
-              email: approval.payload?.email || m.email,
-              avatarColor: approval.payload?.avatarColor || m.avatarColor,
-              isRegistered: true,
-            }
-          : m
-      );
-      nextRegisteredUsers = nextRegisteredUsers.map((u) =>
-        u.role === 'partner' ? { ...u, status: 'approved' as const } : u
-      );
-    } else if (approval.targetType === 'transaction') {
-      if (approval.action === 'create') {
-        const payloadList = Array.isArray(approval.payload)
-          ? approval.payload
-          : [approval.payload];
-        nextTransactions = [...payloadList, ...nextTransactions];
-      } else if (approval.action === 'edit') {
-        const { originalTx, updatedFields } = approval.payload;
-        nextTransactions = nextTransactions.map((item) => {
-          if (item.id === originalTx.id) {
-            return { ...item, ...updatedFields };
-          }
-          return item;
-        });
-      } else if (approval.action === 'delete') {
-        const { targetTx } = approval.payload;
-        nextTransactions = nextTransactions.filter((item) => item.id !== targetTx.id);
-      }
-    } else if (approval.targetType === 'account') {
-      if (approval.action === 'create') {
-        nextAccounts = [...nextAccounts, approval.payload];
-      } else if (approval.action === 'edit') {
-        nextAccounts = nextAccounts.map((a) =>
-          a.id === approval.payload.id ? approval.payload : a
-        );
-      } else if (approval.action === 'delete') {
-        nextAccounts = nextAccounts.filter((a) => a.id !== approval.payload.id);
-      }
-    }
-
-    const updatedApprovals = (workspace.approvals || []).map((a) =>
-      a.id === approval.id
-        ? {
-            ...a,
-            status: 'approved' as const,
-            reviewedAt: format(new Date(), 'yyyy-MM-dd HH:mm'),
-            reviewedBy: session.role,
-          }
-        : a
-    );
-
-    persistWorkspace({
-      ...workspace,
-      members: nextMembers,
-      registeredUsers: nextRegisteredUsers,
-      transactions: nextTransactions,
-      accounts: nextAccounts,
-      approvals: updatedApprovals,
-    });
-
-    setToast({
-      message:
-        approval.targetType === 'partner_join'
-          ? 'Acesso do seu par aprovado! Agora vocês compartilham a sala.'
-          : 'Movimentação aprovada e lançada no sistema!',
-      type: 'success',
-    });
-  };
-
-  const handleRejectMovement = (approval: MovementApproval) => {
-    if (!session) return;
-    const updatedApprovals = (workspace.approvals || []).map((a) =>
-      a.id === approval.id
-        ? {
-            ...a,
-            status: 'rejected' as const,
-            reviewedAt: format(new Date(), 'yyyy-MM-dd HH:mm'),
-            reviewedBy: session.role,
-          }
-        : a
-    );
-
-    let nextRegisteredUsers = [...(workspace.registeredUsers || [])];
-    if (approval.targetType === 'partner_join') {
-      nextRegisteredUsers = nextRegisteredUsers.filter((u) => u.role !== 'partner');
-    }
-
-    persistWorkspace({
-      ...workspace,
-      registeredUsers: nextRegisteredUsers,
-      approvals: updatedApprovals,
-    });
-
-    setToast({
-      message: 'Solicitação recusada.',
-      type: 'warning',
-    });
-  };
-
-  const handleCancelMovement = (approvalId: string) => {
-    const updatedApprovals = (workspace.approvals || []).filter(
-      (a) => a.id !== approvalId
-    );
-    persistWorkspace({
-      ...workspace,
-      approvals: updatedApprovals,
-    });
-    setToast({
-      message: 'Solicitação cancelada.',
-      type: 'info',
-    });
-  };
-
-  // =========================================================================
   // CRUD HANDLERS: ACCOUNTS, CARDS, CATEGORIES, TAGS, BUDGETS, GOALS, MEMBERS
   // =========================================================================
 
   const handleSaveAccount = (account: BankAccount, isEdit: boolean) => {
-    if (account.owner === 'both' && isMeRegistered && isPartnerRegistered && session) {
-      const otherRole = session.role === 'me' ? 'partner' : 'me';
-      const otherName = otherRole === 'me' ? meMember.name : partnerMember.name;
-
-      const newApproval: MovementApproval = {
-        id: `appr-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-        action: isEdit ? 'edit' : 'create',
-        targetType: 'account',
-        requestedBy: session.role,
-        createdAt: format(new Date(), 'yyyy-MM-dd HH:mm'),
-        status: 'pending',
-        description: `${isEdit ? 'Edição' : 'Criação'} de Conta Conjunta: ${
-          account.name
-        }`,
-        payload: account,
-      };
-
-      persistWorkspace({
-        ...workspace,
-        approvals: [newApproval, ...(workspace.approvals || [])],
-      });
-
-      setToast({
-        message: `Alteração na conta conjunta enviada para aprovação de ${otherName}!`,
-        type: 'info',
-      });
-      return;
-    }
-
     let next = isEdit
       ? workspace.accounts.map((a) => (a.id === account.id ? account : a))
       : [...workspace.accounts, account];
@@ -922,39 +722,6 @@ export function App() {
 
   const handleDeleteAccount = (accountId: string) => {
     const acc = workspace.accounts.find((a) => a.id === accountId);
-    if (
-      acc &&
-      acc.owner === 'both' &&
-      isMeRegistered &&
-      isPartnerRegistered &&
-      session
-    ) {
-      const otherRole = session.role === 'me' ? 'partner' : 'me';
-      const otherName = otherRole === 'me' ? meMember.name : partnerMember.name;
-
-      const newApproval: MovementApproval = {
-        id: `appr-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-        action: 'delete',
-        targetType: 'account',
-        requestedBy: session.role,
-        createdAt: format(new Date(), 'yyyy-MM-dd HH:mm'),
-        status: 'pending',
-        description: `Exclusão da Conta Conjunta: ${acc.name}`,
-        payload: acc,
-      };
-
-      persistWorkspace({
-        ...workspace,
-        approvals: [newApproval, ...(workspace.approvals || [])],
-      });
-
-      setToast({
-        message: `Pedido de exclusão de conta conjunta enviado para aprovação de ${otherName}!`,
-        type: 'info',
-      });
-      return;
-    }
-
     persistWorkspace({
       ...workspace,
       accounts: workspace.accounts.filter((a) => a.id !== accountId),
@@ -1141,16 +908,6 @@ export function App() {
     setToast({ message: 'Objetivo removido!', type: 'success' });
   };
 
-  const handleSaveMembers = (members: CoupleMember[]) => {
-    persistWorkspace({ ...workspace, members });
-    setToast({ message: 'Perfis do casal atualizados!', type: 'success' });
-  };
-
-  const handleUpdateRoomToken = (newToken: string) => {
-    persistWorkspace({ ...workspace, roomToken: newToken });
-    setToast({ message: `Novo Token da Sala gerado: ${newToken}`, type: 'info' });
-  };
-
   const handleResetToClean = () => {
     if (
       window.confirm(
@@ -1159,7 +916,6 @@ export function App() {
     ) {
       const cleanSeed = getInitialSeedData();
       cleanSeed.members = workspace.members;
-      cleanSeed.roomToken = workspace.roomToken;
       cleanSeed.registeredUsers = workspace.registeredUsers;
       persistWorkspace(cleanSeed);
       setToast({
@@ -1180,12 +936,8 @@ export function App() {
     );
   }
 
-  const currentMember = session.role === 'partner' ? partnerMember : meMember;
+  const currentMember = meMember;
 
-  // Quantidade de aprovações pendentes
-  const pendingApprovalsCount = (workspace.approvals || []).filter(
-    (a) => a.status === 'pending'
-  ).length;
 
   const mainNavItems: { id: string; label: string; icon: typeof Users; badge?: number }[] = [
     { id: 'dashboard', label: 'Resumo', icon: LayoutDashboard },
@@ -1207,13 +959,6 @@ export function App() {
   const systemNavItems: { id: string; label: string; icon: typeof Users }[] = [
     { id: 'settings', label: 'Configurações', icon: Settings },
   ];
-
-  const handleCopySidebarToken = () => {
-    if (!workspace.roomToken) return;
-    navigator.clipboard?.writeText(workspace.roomToken);
-    setCopiedTokenBadge(true);
-    setTimeout(() => setCopiedTokenBadge(false), 2000);
-  };
 
   // =========================================================================
   // TOPBAR: configuração por seção + execução das ações dos menus
@@ -1257,6 +1002,59 @@ export function App() {
       case 'calculator':
         setIsCalculatorModalOpen(true);
         break;
+      case 'configure-summary':
+        setIsDashboardLayoutOpen(true);
+        break;
+      case 'privacy-mode':
+        togglePrivateMode();
+        break;
+      case 'balance-details':
+        setBalanceDetailTrigger((prev) => prev + 1);
+        break;
+      case 'balance-projection':
+        setIsProjectionOpen(true);
+        break;
+      case 'change-categories':
+        setIsChangeCategoriesOpen(true);
+        break;
+      case 'statistics':
+        setIsStatisticsOpen(true);
+        break;
+      case 'configure-statement':
+        setIsStatementSettingsOpen(true);
+        break;
+      case 'configure-balance':
+        setIsBalanceSettingsOpen(true);
+        break;
+      case 'simple-list':
+        setCardsSimpleList((prev) => {
+          try {
+            localStorage.setItem('kofre_cards_simple_list', prev ? '0' : '1');
+          } catch {
+            // sem armazenamento: vale só nesta sessão
+          }
+          return !prev;
+        });
+        break;
+      case 'cards-sort':
+        setIsReorderCardsOpen(true);
+        break;
+      case 'statement-evolution':
+        setShowStatementEvolution((prev) => {
+          try {
+            localStorage.setItem('kofre_statement_evolution', prev ? '0' : '1');
+          } catch {
+            // sem armazenamento: vale só nesta sessão
+          }
+          return !prev;
+        });
+        break;
+      case 'move-next-due':
+        activeCardDetail?.actions.onMoveNextDue();
+        break;
+      case 'associated-expenses':
+        activeCardDetail?.actions.onAssociatedExpenses();
+        break;
       case 'legend':
         setIsLegendModalOpen(true);
         break;
@@ -1275,11 +1073,19 @@ export function App() {
         break;
 
       // --- Contas ---
-      case 'group-accounts':
-        setIsGroupModalOpen(true);
-        break;
       case 'filter-investments':
         setFilterInvestmentsOnly((prev) => !prev);
+        break;
+      // --- Cartões ---
+      case 'archived-cards':
+        setActiveTab('cards');
+        setTriggerArchivedCards((prev) => prev + 1);
+        break;
+      case 'cards-invoice-history':
+        setTriggerCardHistory((prev) => prev + 1);
+        break;
+      case 'cards-evolution':
+        setTriggerCardEvolution((prev) => prev + 1);
         break;
       case 'archived-accounts':
         setActiveTab('accounts');
@@ -1375,6 +1181,12 @@ export function App() {
         return txSortMode === 'alpha';
       case 'calendar-ignored':
         return calendarConsiderIgnoredInTotals;
+      case 'privacy-mode':
+        return privateMode;
+      case 'simple-list':
+        return cardsSimpleList;
+      case 'statement-evolution':
+        return showStatementEvolution;
       case 'calendar-group-cards':
         return calendarGroupCardExpenses;
       default:
@@ -1395,32 +1207,29 @@ export function App() {
 
   const handleTopbarToggle = (id: string, value: boolean) => {
     if (id === 'calendar-group-day') setCalendarGroupByDay(value);
-  };
-
-  const handleSwitchRole = () => {
-    setIsProfileModalOpen(false);
+    if (id === 'current-invoices') setCardsCurrentInvoices(value);
   };
 
   return (
     <div className="h-screen overflow-hidden mf-canvas flex flex-col relative">
       {/* Toast Notification Flutuante */}
-      {toast && (
-        <div className="fixed top-4 right-4 z-50 animate-modal-panel">
+      {shownToast && (
+        <Pop open={Boolean(toast)} origin="top right" className="fixed top-4 right-4 z-50">
           <div
             className={`px-4 py-3 rounded-full shadow-xl flex items-center gap-2.5 text-xs font-bold border ${
-              toast.type === 'success'
+              shownToast.type === 'success'
                 ? 'bg-[#109868] text-white border-[#109868]'
-                : toast.type === 'warning'
+                : shownToast.type === 'warning'
                 ? 'bg-[#D94332] text-white border-[#D94332]'
                 : 'bg-[#1877F2] text-white border-[#1877F2]'
             }`}
           >
-            {toast.type === 'success' ? (
+            {shownToast.type === 'success' ? (
               <CheckCircle2 size={16} />
             ) : (
               <AlertCircle size={16} />
             )}
-            <span>{toast.message}</span>
+            <span>{shownToast.message}</span>
             <button
               type="button"
               onClick={() => setToast(null)}
@@ -1429,13 +1238,13 @@ export function App() {
               <X size={14} />
             </button>
           </div>
-        </div>
+        </Pop>
       )}
 
       {/* =========================================================
           TOPBAR ÚNICA E DINÂMICA (muda conforme a seção — ver lib/topbarConfig.ts)
          ========================================================= */}
-      <header className="shrink-0 relative top-0 z-40 mf-topbar px-3 sm:px-6 py-2.5 border-b border-slate-200/80 dark:border-white/10 backdrop-blur-md w-full">
+      <header className="shrink-0 relative top-0 z-40 mf-topbar px-3 sm:px-6 py-2.5 w-full">
         <Topbar
           config={topbarConfig}
           configKey={topbarKey}
@@ -1444,7 +1253,13 @@ export function App() {
           searchQuery={accountSearchQuery}
           onSearchChange={setAccountSearchQuery}
           menu={topbarMenu}
-          toggleChecked={topbarConfig.toggle?.id === 'calendar-group-day' ? calendarGroupByDay : false}
+          toggleChecked={
+            topbarConfig.toggle?.id === 'calendar-group-day'
+              ? calendarGroupByDay
+              : topbarConfig.toggle?.id === 'current-invoices'
+                ? cardsCurrentInvoices
+                : false
+          }
           onToggleChange={handleTopbarToggle}
           onOpenSidebar={() => {
             if (window.innerWidth < 1024) {
@@ -1460,7 +1275,6 @@ export function App() {
           onBack={activeCardDetail?.actions.onBack}
           isSidebarCollapsed={isSidebarCollapsed}
           member={currentMember}
-          brandSubtitle={meMember.name}
         />
       </header>
 
@@ -1471,67 +1285,17 @@ export function App() {
         {/* SIDEBAR DESKTOP (totalmente oculta no detalhe do cartão; volta com o botão Voltar) */}
         {!activeCardDetail && (
         <aside
-          className={`hidden lg:flex flex-col shrink-0 h-full mf-sidebar transition-all duration-300 z-30 ${
-            isSidebarCollapsed ? 'w-20' : 'w-52'
+          data-collapsed={isSidebarCollapsed ? 'true' : 'false'}
+          className={`hidden lg:flex flex-col shrink-0 h-full mf-sidebar mf-sidebar-shell z-30 ${
+            isSidebarCollapsed ? 'w-[4rem]' : 'w-52'
           }`}
         >
-        <div
-          className={`flex flex-col justify-between h-full overflow-y-auto ${
-            isSidebarCollapsed ? 'p-2.5 items-center' : 'p-3'
-          }`}
-        >
+        <div className="flex flex-col justify-between h-full overflow-y-auto overflow-x-hidden p-2">
           <div className="space-y-4 w-full">
-            {/* Badge Rápido do Token da Sala */}
-            {workspace.roomToken &&
-              (isSidebarCollapsed ? (
-                <div className="relative group flex justify-center w-full">
-                  <button
-                    type="button"
-                    onClick={handleCopySidebarToken}
-                    className="w-10 h-10 rounded-full bg-slate-100 dark:bg-black/20 hover:bg-slate-200 dark:hover:bg-white/10 border border-slate-200 dark:border-white/10 text-[#1877F2] flex items-center justify-center cursor-pointer transition shrink-0"
-                    title="Copiar Token da Sala"
-                  >
-                    {copiedTokenBadge ? (
-                      <Check size={14} className="text-[#109868]" />
-                    ) : (
-                      <KeyRound size={14} />
-                    )}
-                  </button>
-                  <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-full bg-slate-900 border border-white/15 text-xs text-white shadow-xl whitespace-nowrap z-50 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5">
-                    <span className="text-slate-400">Token:</span>
-                    <span className="font-mono font-bold text-[#60A5FA]">
-                      {workspace.roomToken}
-                    </span>
-                    <span className="text-[10px] text-slate-500">(Copiar)</span>
-                  </div>
-                </div>
-              ) : (
-                <div className="px-3.5 py-2 rounded-full bg-slate-100 dark:bg-black/20 border border-slate-200 dark:border-white/10 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <KeyRound size={12} className="text-[#1877F2] shrink-0" />
-                    <span className="text-[10px] text-slate-500 dark:text-slate-400">Token:</span>
-                    <span className="font-mono text-xs font-extrabold text-slate-900 dark:text-white truncate">
-                      {workspace.roomToken}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleCopySidebarToken}
-                    title="Copiar Token da Sala"
-                    className="p-1 rounded-full hover:bg-slate-200 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0 transition"
-                  >
-                    {copiedTokenBadge ? (
-                      <Check size={12} className="text-[#109868]" />
-                    ) : (
-                      <Copy size={12} />
-                    )}
-                  </button>
-                </div>
-              ))}
 
             {/* Navegação Agrupada */}
-            <div className="space-y-5 w-full">
-              <nav className="space-y-2 w-full">
+            <div className="space-y-4 w-full">
+              <nav className="space-y-1.5 w-full">
                 {mainNavItems.map((item) => {
                   const Icon = item.icon;
                   const active = activeTab === item.id;
@@ -1540,62 +1304,52 @@ export function App() {
                       <button
                         type="button"
                         onClick={() => setActiveTab(item.id)}
-                        className={`w-full py-2 rounded-full text-xs font-semibold flex items-center transition-colors cursor-pointer ${
-                          isSidebarCollapsed
-                            ? 'justify-center px-0'
-                            : 'justify-between px-3.5'
-                        } ${
+                        title={isSidebarCollapsed ? item.label : undefined}
+                        className={`w-full py-2 pl-[14px] pr-3 rounded-full text-xs font-semibold flex items-center transition-colors cursor-pointer ${
                           active
-                            ? 'bg-slate-100 dark:bg-white/10 text-slate-900 dark:text-white'
-                            : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
+                            ? 'bg-slate-200/70 dark:bg-white/10 text-slate-900 dark:text-white'
+                            : 'text-slate-600 dark:text-slate-400 hover:bg-slate-200/50 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
                         }`}
                       >
-                        <div
-                          className={`flex items-center ${
-                            isSidebarCollapsed ? 'justify-center relative' : 'gap-3'
-                          }`}
-                        >
+                        <span className="w-5 h-5 flex items-center justify-center shrink-0 relative">
                           <Icon
                             size={16}
                             className={active ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}
                           />
-                          {!isSidebarCollapsed && <span>{item.label}</span>}
                           {isSidebarCollapsed && item.badge && (
-                            <span className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-[#D94332] animate-pulse" />
+                            <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#D94332] animate-pulse" />
                           )}
-                        </div>
+                        </span>
+                        <span className="mf-sidebar-label flex-1 text-left">
+                          <span>{item.label}</span>
+                        </span>
                         {!isSidebarCollapsed && item.badge && (
-                          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-[#D94332] on-vivid text-white">
+                          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-[#D94332] on-vivid text-white shrink-0">
                             {item.badge}
                           </span>
                         )}
                       </button>
-
-                      {/* Floating Tooltip no modo colapsado */}
-                      {isSidebarCollapsed && (
-                        <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-full bg-slate-900 border border-white/15 text-xs font-bold text-white shadow-xl whitespace-nowrap z-50 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5">
-                          <span>{item.label}</span>
-                          {item.badge && (
-                            <span className="px-1.5 py-0.2 rounded-full text-[9px] font-extrabold bg-[#D94332] text-white">
-                              {item.badge}
-                            </span>
-                          )}
-                        </div>
-                      )}
                     </div>
                   );
                 })}
               </nav>
 
               <div>
-                {isSidebarCollapsed ? (
-                  <div className="h-px bg-slate-200 dark:bg-white/10 my-2 w-8 mx-auto" />
-                ) : (
-                  <div className="px-3.5 pt-3 pb-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                <div className="h-6 flex items-center px-[14px] relative">
+                  <div
+                    className={`absolute left-[14px] top-1/2 -translate-y-1/2 h-px bg-slate-300/60 dark:bg-white/10 w-5 transition-opacity duration-200 pointer-events-none ${
+                      isSidebarCollapsed ? 'opacity-100' : 'opacity-0'
+                    }`}
+                  />
+                  <span
+                    className={`text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap transition-opacity duration-200 ${
+                      isSidebarCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                    }`}
+                  >
                     Planejar
-                  </div>
-                )}
-                <nav className="space-y-2 w-full">
+                  </span>
+                </div>
+                <nav className="space-y-1.5 w-full">
                   {planNavItems.map((item) => {
                     const Icon = item.icon;
                     const active = activeTab === item.id;
@@ -1604,29 +1358,23 @@ export function App() {
                         <button
                           type="button"
                           onClick={() => setActiveTab(item.id)}
-                          className={`w-full py-2 rounded-full text-xs font-semibold flex items-center transition-colors cursor-pointer ${
-                            isSidebarCollapsed
-                              ? 'justify-center px-0'
-                              : 'gap-3 px-3.5'
-                          } ${
+                          title={isSidebarCollapsed ? item.label : undefined}
+                          className={`w-full py-2 pl-[14px] pr-3 rounded-full text-xs font-semibold flex items-center transition-colors cursor-pointer ${
                             active
-                              ? 'bg-slate-100 dark:bg-white/10 text-slate-900 dark:text-white'
-                              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
+                              ? 'bg-slate-200/70 dark:bg-white/10 text-slate-900 dark:text-white'
+                              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-200/50 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
                           }`}
                         >
-                          <Icon
-                            size={16}
-                            className={active ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}
-                          />
-                          {!isSidebarCollapsed && <span>{item.label}</span>}
+                          <span className="w-5 h-5 flex items-center justify-center shrink-0">
+                            <Icon
+                              size={16}
+                              className={active ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}
+                            />
+                          </span>
+                          <span className="mf-sidebar-label text-left">
+                            <span>{item.label}</span>
+                          </span>
                         </button>
-
-                        {/* Floating Tooltip no modo colapsado */}
-                        {isSidebarCollapsed && (
-                          <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-full bg-slate-900 border border-white/15 text-xs font-bold text-white shadow-xl whitespace-nowrap z-50 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
-                            {item.label}
-                          </div>
-                        )}
                       </div>
                     );
                   })}
@@ -1634,14 +1382,21 @@ export function App() {
               </div>
 
               <div>
-                {isSidebarCollapsed ? (
-                  <div className="h-px bg-slate-200 dark:bg-white/10 my-2 w-8 mx-auto" />
-                ) : (
-                  <div className="px-3.5 pt-3 pb-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                <div className="h-6 flex items-center px-[14px] relative">
+                  <div
+                    className={`absolute left-[14px] top-1/2 -translate-y-1/2 h-px bg-slate-300/60 dark:bg-white/10 w-5 transition-opacity duration-200 pointer-events-none ${
+                      isSidebarCollapsed ? 'opacity-100' : 'opacity-0'
+                    }`}
+                  />
+                  <span
+                    className={`text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap transition-opacity duration-200 ${
+                      isSidebarCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                    }`}
+                  >
                     Analisar
-                  </div>
-                )}
-                <nav className="space-y-2 w-full">
+                  </span>
+                </div>
+                <nav className="space-y-1.5 w-full">
                   {analysisNavItems.map((item) => {
                     const Icon = item.icon;
                     const active = activeTab === item.id;
@@ -1650,29 +1405,23 @@ export function App() {
                         <button
                           type="button"
                           onClick={() => setActiveTab(item.id)}
-                          className={`w-full py-2 rounded-full text-xs font-semibold flex items-center transition-colors cursor-pointer ${
-                            isSidebarCollapsed
-                              ? 'justify-center px-0'
-                              : 'gap-3 px-3.5'
-                          } ${
+                          title={isSidebarCollapsed ? item.label : undefined}
+                          className={`w-full py-2 pl-[14px] pr-3 rounded-full text-xs font-semibold flex items-center transition-colors cursor-pointer ${
                             active
-                              ? 'bg-slate-100 dark:bg-white/10 text-slate-900 dark:text-white'
-                              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
+                              ? 'bg-slate-200/70 dark:bg-white/10 text-slate-900 dark:text-white'
+                              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-200/50 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
                           }`}
                         >
-                          <Icon
-                            size={16}
-                            className={active ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}
-                          />
-                          {!isSidebarCollapsed && <span>{item.label}</span>}
+                          <span className="w-5 h-5 flex items-center justify-center shrink-0">
+                            <Icon
+                              size={16}
+                              className={active ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}
+                            />
+                          </span>
+                          <span className="mf-sidebar-label text-left">
+                            <span>{item.label}</span>
+                          </span>
                         </button>
-
-                        {/* Floating Tooltip no modo colapsado */}
-                        {isSidebarCollapsed && (
-                          <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-full bg-slate-900 border border-white/15 text-xs font-bold text-white shadow-xl whitespace-nowrap z-50 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
-                            {item.label}
-                          </div>
-                        )}
                       </div>
                     );
                   })}
@@ -1680,14 +1429,21 @@ export function App() {
               </div>
 
               {systemNavItems.length > 0 && <div>
-                {isSidebarCollapsed ? (
-                  <div className="h-px bg-slate-200 dark:bg-white/10 my-2 w-8 mx-auto" />
-                ) : (
-                  <div className="px-3.5 pt-3 pb-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                <div className="h-6 flex items-center px-[14px] relative">
+                  <div
+                    className={`absolute left-[14px] top-1/2 -translate-y-1/2 h-px bg-slate-300/60 dark:bg-white/10 w-5 transition-opacity duration-200 pointer-events-none ${
+                      isSidebarCollapsed ? 'opacity-100' : 'opacity-0'
+                    }`}
+                  />
+                  <span
+                    className={`text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap transition-opacity duration-200 ${
+                      isSidebarCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                    }`}
+                  >
                     Configurar
-                  </div>
-                )}
-                <nav className="space-y-2 w-full">
+                  </span>
+                </div>
+                <nav className="space-y-1.5 w-full">
                   {systemNavItems.map((item) => {
                     const Icon = item.icon;
                     const active = activeTab === item.id;
@@ -1696,29 +1452,23 @@ export function App() {
                         <button
                           type="button"
                           onClick={() => setActiveTab(item.id)}
-                          className={`w-full py-2 rounded-full text-xs font-semibold flex items-center transition-colors cursor-pointer ${
-                            isSidebarCollapsed
-                              ? 'justify-center px-0'
-                              : 'gap-3 px-3.5'
-                          } ${
+                          title={isSidebarCollapsed ? item.label : undefined}
+                          className={`w-full py-2 pl-[14px] pr-3 rounded-full text-xs font-semibold flex items-center transition-colors cursor-pointer ${
                             active
-                              ? 'bg-slate-100 dark:bg-white/10 text-slate-900 dark:text-white'
-                              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
+                              ? 'bg-slate-200/70 dark:bg-white/10 text-slate-900 dark:text-white'
+                              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-200/50 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
                           }`}
                         >
-                          <Icon
-                            size={16}
-                            className={active ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}
-                          />
-                          {!isSidebarCollapsed && <span>{item.label}</span>}
+                          <span className="w-5 h-5 flex items-center justify-center shrink-0">
+                            <Icon
+                              size={16}
+                              className={active ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}
+                            />
+                          </span>
+                          <span className="mf-sidebar-label text-left">
+                            <span>{item.label}</span>
+                          </span>
                         </button>
-
-                        {/* Floating Tooltip no modo colapsado */}
-                        {isSidebarCollapsed && (
-                          <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-full bg-slate-900 border border-white/15 text-xs font-bold text-white shadow-xl whitespace-nowrap z-50 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
-                            {item.label}
-                          </div>
-                        )}
                       </div>
                     );
                   })}
@@ -1727,34 +1477,38 @@ export function App() {
 
               {/* Seção Tema */}
               <div>
-                {isSidebarCollapsed ? (
-                  <div className="h-px bg-slate-200 dark:bg-white/10 my-2 w-8 mx-auto" />
-                ) : (
-                  <div className="px-3.5 pt-3 pb-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                <div className="h-6 flex items-center px-[14px] relative">
+                  <div
+                    className={`absolute left-[14px] top-1/2 -translate-y-1/2 h-px bg-slate-300/60 dark:bg-white/10 w-5 transition-opacity duration-200 pointer-events-none ${
+                      isSidebarCollapsed ? 'opacity-100' : 'opacity-0'
+                    }`}
+                  />
+                  <span
+                    className={`text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap transition-opacity duration-200 ${
+                      isSidebarCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                    }`}
+                  >
                     Tema
-                  </div>
-                )}
+                  </span>
+                </div>
                 <div className="relative group w-full">
                   <button
                     type="button"
                     onClick={toggleTheme}
-                    title="Alternar tema do sistema"
-                    className={`w-full py-2 rounded-full text-xs font-semibold flex items-center transition-colors cursor-pointer text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white ${
-                      isSidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-3.5'
-                    }`}
+                    title={isSidebarCollapsed ? (theme === 'dark' ? 'Modo claro' : 'Modo escuro') : 'Alternar tema do sistema'}
+                    className="w-full py-2 pl-[14px] pr-3 rounded-full text-xs font-semibold flex items-center transition-colors cursor-pointer text-slate-600 dark:text-slate-400 hover:bg-slate-200/50 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white"
                   >
-                    {theme === 'dark' ? (
-                      <Sun size={16} className="text-slate-500 dark:text-slate-400" />
-                    ) : (
-                      <Moon size={16} className="text-slate-500 dark:text-slate-400" />
-                    )}
-                    {!isSidebarCollapsed && <span>{theme === 'dark' ? 'Modo claro' : 'Modo escuro'}</span>}
+                    <span className="w-5 h-5 flex items-center justify-center shrink-0">
+                      {theme === 'dark' ? (
+                        <Sun size={16} className="text-slate-500 dark:text-slate-400" />
+                      ) : (
+                        <Moon size={16} className="text-slate-500 dark:text-slate-400" />
+                      )}
+                    </span>
+                    <span className="mf-sidebar-label text-left">
+                      <span>{theme === 'dark' ? 'Modo claro' : 'Modo escuro'}</span>
+                    </span>
                   </button>
-                  {isSidebarCollapsed && (
-                    <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-full bg-slate-900 border border-white/15 text-xs font-bold text-white shadow-xl whitespace-nowrap z-50 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
-                      {theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
-                    </div>
-                  )}
                 </div>
               </div>
             </div>
@@ -1779,12 +1533,22 @@ export function App() {
                 viewFilter={viewFilter}
                 dateFilterMode={dateFilterMode}
                 sessionRole={session.role}
+                includeOverdraftInTotals={includeOverdraftInTotals}
+                layout={dashboardLayout}
+                privateMode={privateMode}
+                onTogglePrivateMode={togglePrivateMode}
+                openBalanceDetailTrigger={balanceDetailTrigger}
+                balancePrefs={balancePrefs}
                 onOpenNewTx={handleOpenNewTx}
                 onEditTx={handleOpenEditTx}
                 onDuplicateTx={handleOpenDuplicateTx}
                 onDeleteTx={setTxToDelete}
                 onToggleTxStatus={handleToggleTxStatus}
-                onNavigateTab={setActiveTab}
+                onNavigateTab={(tab) => {
+                  const [target, subTab] = tab.split(':');
+                  if (target === 'transactions' && subTab) setTxSubTab(subTab as TxSubTab);
+                  setActiveTab(target);
+                }}
               />
             )}
 
@@ -1798,6 +1562,8 @@ export function App() {
                 initialAccountFilter={selectedAccountFilterForTx}
                 onClearAccountFilter={() => setSelectedAccountFilterForTx('all')}
                 typeFilter={txSubTab}
+                statementPrefs={statementPrefs}
+                showStatementEvolution={showStatementEvolution}
                 onTypeFilterChange={setTxSubTab}
                 searchQuery={accountSearchQuery}
                 sortMode={txSortMode}
@@ -1831,6 +1597,25 @@ export function App() {
                 onUpdateCreditCardMonths={handleUpdateCreditCardMonths}
                 openNewCardTrigger={triggerOpenNewCard}
                 openRefundTrigger={triggerOpenRefund}
+                showArchivedTrigger={triggerArchivedCards}
+                openHistoryTrigger={triggerCardHistory}
+                openEvolutionTrigger={triggerCardEvolution}
+                simpleList={cardsSimpleList}
+                currentInvoices={cardsCurrentInvoices}
+                onUpdateTransactions={(updated) => {
+                  const byId = new Map(updated.map((tx) => [tx.id, tx]));
+                  const ok = persistWorkspace({
+                    ...workspace,
+                    transactions: workspace.transactions.map((tx) => byId.get(tx.id) || tx),
+                  });
+                  if (ok !== false) {
+                    setToast({
+                      message: `${updated.length} ${updated.length === 1 ? 'lançamento movido' : 'lançamentos movidos'} para a próxima fatura.`,
+                      type: 'success',
+                    });
+                  }
+                  return ok;
+                }}
                 onActiveCardDetailChange={(card, actions) => {
                   if (card && actions) {
                     setActiveCardDetail({ card, actions });
@@ -1940,7 +1725,7 @@ export function App() {
                 }}
                 onImport={async (file) => {
                   const restored = await importLegacyBackup(file);
-                  setWorkspace(restored);
+                  setWorkspace(withIssuerColors(restored));
                   setCloudConnected(true);
                   return restored;
                 }}
@@ -1961,7 +1746,7 @@ export function App() {
           onClick={() => setIsMobileDrawerOpen(false)}
         >
           <div
-            className="w-72 max-w-[82vw] h-full bg-white dark:bg-[#1E293B] border-r border-slate-200 dark:border-slate-700/80 p-4 flex flex-col justify-between overflow-y-auto animate-drawer-right shadow-2xl rounded-r-[24px]"
+            className="w-72 max-w-[82vw] h-full bg-white dark:bg-[var(--bg-elevated)] border-r border-slate-200 dark:border-slate-700/80 p-4 flex flex-col justify-between overflow-y-auto animate-drawer-right shadow-2xl rounded-r-[24px]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="space-y-4">
@@ -1969,7 +1754,7 @@ export function App() {
               <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-700">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
-                    className="w-10 h-10 rounded-full on-vivid text-white flex items-center justify-center font-extrabold text-sm shrink-0"
+                    className="mf-icon w-10 h-10 rounded-full on-vivid text-white flex items-center justify-center font-extrabold text-sm shrink-0"
                     style={{ backgroundColor: currentMember.avatarColor }}
                   >
                     {currentMember.name.charAt(0).toUpperCase()}
@@ -1992,25 +1777,6 @@ export function App() {
                 </button>
               </div>
 
-              {/* Token da Sala na Gaveta Mobile */}
-              {workspace.roomToken && (
-                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <KeyRound size={13} className="text-[#1877F2]" />
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Token:</span>
-                    <span className="font-mono text-xs font-extrabold text-slate-900 dark:text-white">
-                      {workspace.roomToken}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleCopySidebarToken}
-                    className="px-2 py-1 rounded-lg bg-[#1877F2] on-vivid text-[10px] font-bold text-white cursor-pointer"
-                  >
-                    {copiedTokenBadge ? 'Copiado!' : 'Copiar'}
-                  </button>
-                </div>
-              )}
 
               {/* Links de Navegação */}
               <nav className="space-y-1">
@@ -2090,17 +1856,6 @@ export function App() {
         onClose={() => setIsProfileModalOpen(false)}
         member={currentMember}
         email={session.email}
-        role={session.role}
-        meName={meMember.name}
-        partnerName={partnerMember.name}
-        viewFilter={viewFilter}
-        onChangeViewFilter={setViewFilter}
-        onSwitchRole={handleSwitchRole}
-        roomToken={workspace.roomToken}
-        tokenCopied={copiedTokenBadge}
-        onCopyToken={handleCopySidebarToken}
-        pendingApprovals={pendingApprovalsCount}
-        onGoTo={setActiveTab}
         theme={theme}
         onToggleTheme={toggleTheme}
         onLogout={handleLogout}
@@ -2144,13 +1899,6 @@ export function App() {
       />
 
       {/* Modais das Opções do Topbar (Canva Imagem 2 / Minhas Finanças) */}
-      <GroupAccountsModal
-        isOpen={isGroupModalOpen}
-        onClose={() => setIsGroupModalOpen(false)}
-        accounts={workspace.accounts}
-        onSaveAccount={handleSaveAccount}
-      />
-
       <InvestmentEvolutionModal
         isOpen={isInvestmentEvolutionModalOpen}
         onClose={() => setIsInvestmentEvolutionModalOpen(false)}
@@ -2165,6 +1913,82 @@ export function App() {
         selectedMonth={selectedMonth}
       />
 
+      <BalanceSettingsModal
+        isOpen={isBalanceSettingsOpen}
+        onClose={() => setIsBalanceSettingsOpen(false)}
+        prefs={balancePrefs}
+        hasBudgets={(workspace.budgets || []).length > 0}
+        onSave={(next) => {
+          setBalancePrefs(next);
+          saveBalancePrefs(next);
+          setToast({ message: 'Saldo configurado.', type: 'success' });
+        }}
+      />
+
+      <StatementSettingsModal
+        isOpen={isStatementSettingsOpen}
+        onClose={() => setIsStatementSettingsOpen(false)}
+        prefs={statementPrefs}
+        onSave={(next) => {
+          setStatementPrefs(next);
+          saveStatementPrefs(next);
+          setToast({ message: 'Extrato configurado.', type: 'success' });
+        }}
+      />
+
+      <StatisticsModal
+        isOpen={isStatisticsOpen}
+        onClose={() => setIsStatisticsOpen(false)}
+        workspace={workspace}
+        viewFilter={viewFilter}
+        selectedMonth={selectedMonth}
+      />
+
+      <ChangeCategoriesModal
+        isOpen={isChangeCategoriesOpen}
+        onClose={() => setIsChangeCategoriesOpen(false)}
+        workspace={workspace}
+        type={txSubTab === 'income' ? 'income' : 'expense'}
+        selectedMonth={selectedMonth}
+        dateFilterMode={dateFilterMode}
+        onApply={(ids, categoryId, subcategoryId) => {
+          const idSet = new Set(ids);
+          const ok = persistWorkspace({
+            ...workspace,
+            transactions: workspace.transactions.map((tx) =>
+              idSet.has(tx.id) ? { ...tx, categoryId, subcategoryId } : tx
+            ),
+          });
+          if (ok !== false) {
+            setToast({
+              message: `${ids.length} ${ids.length === 1 ? 'lançamento alterado' : 'lançamentos alterados'}.`,
+              type: 'success',
+            });
+          }
+        }}
+      />
+
+      <BalanceProjectionModal
+        isOpen={isProjectionOpen}
+        onClose={() => setIsProjectionOpen(false)}
+        workspace={workspace}
+        selectedMonth={selectedMonth}
+        viewFilter={viewFilter}
+        dateFilterMode={dateFilterMode}
+        includeOverdraftInTotals={includeOverdraftInTotals}
+      />
+
+      <DashboardLayoutModal
+        isOpen={isDashboardLayoutOpen}
+        onClose={() => setIsDashboardLayoutOpen(false)}
+        layout={dashboardLayout}
+        onSave={(next) => {
+          setDashboardLayout(next);
+          saveDashboardLayout(next);
+          setToast({ message: 'Resumo atualizado!', type: 'success' });
+        }}
+      />
+
       <CalculatorModal
         isOpen={isCalculatorModalOpen}
         onClose={() => setIsCalculatorModalOpen(false)}
@@ -2173,6 +1997,17 @@ export function App() {
       <LegendModal
         isOpen={isLegendModalOpen}
         onClose={() => setIsLegendModalOpen(false)}
+      />
+
+      <ReorderCardsModal
+        isOpen={isReorderCardsOpen}
+        onClose={() => setIsReorderCardsOpen(false)}
+        cards={workspace.cards}
+        onSave={(cards) => {
+          if (persistWorkspace({ ...workspace, cards }) !== false) {
+            setToast({ message: 'Ordem dos cartões salva.', type: 'success' });
+          }
+        }}
       />
 
       <ReorderAccountsModal

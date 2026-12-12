@@ -74,7 +74,7 @@ export function ReorderAccountsModal({
                   {index + 1}
                 </span>
                 <div
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm"
+                  className="mf-icon w-8 h-8 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm"
                   style={{ backgroundColor: acc.color }}
                 >
                   <DynamicIcon name={acc.icon} size={15} />
@@ -82,9 +82,6 @@ export function ReorderAccountsModal({
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-white truncate">
                     {acc.name}
-                  </div>
-                  <div className="text-[10px] text-slate-400 truncate">
-                    {acc.owner === 'both' ? 'Casal' : 'Individual'}
                   </div>
                 </div>
               </div>

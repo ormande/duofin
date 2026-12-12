@@ -1,20 +1,44 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { AppModal } from './ui/AppModal';
-import { Calculator, Copy, Check, RotateCcw, Delete } from 'lucide-react';
+import { Copy, Check, RotateCcw, Delete } from 'lucide-react';
 import { formatCurrency } from '../lib/financeUtils';
 
 interface CalculatorModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** 'default' = calculadora geral; 'balance' = adaptada para definir saldo inicial */
+  mode?: 'default' | 'balance';
+  /** Valor inicial carregado ao abrir (usado no modo balance) */
+  initialValue?: number;
+  /** Callback chamado ao confirmar o saldo calculado (modo balance) */
+  onApply?: (value: number) => void;
 }
 
-export function CalculatorModal({ isOpen, onClose }: CalculatorModalProps) {
+export function CalculatorModal({
+  isOpen,
+  onClose,
+  mode = 'default',
+  initialValue = 0,
+  onApply,
+}: CalculatorModalProps) {
+  const isBalanceMode = mode === 'balance';
   const [display, setDisplay] = useState('0');
   const [prevValue, setPrevValue] = useState<number | null>(null);
   const [operation, setOperation] = useState<string | null>(null);
   const [waitingForOperand, setWaitingForOperand] = useState(false);
   const [copied, setCopied] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (isBalanceMode) {
+      const normalized = Number.isFinite(initialValue) ? Number(initialValue.toFixed(2)) : 0;
+      setDisplay(String(normalized));
+      setPrevValue(null);
+      setOperation(null);
+      setWaitingForOperand(false);
+    }
+  }, [isOpen, isBalanceMode, initialValue]);
 
   const handleClear = () => {
     setDisplay('0');
@@ -28,7 +52,7 @@ export function CalculatorModal({ isOpen, onClose }: CalculatorModalProps) {
       setDisplay(digit);
       setWaitingForOperand(false);
     } else {
-      setDisplay(display === '0' ? digit : display + digit);
+      setDisplay(display === '0' ? digit : display === '-0' ? `-${digit}` : display + digit);
     }
   };
 
@@ -55,7 +79,11 @@ export function CalculatorModal({ isOpen, onClose }: CalculatorModalProps) {
   const handleToggleSign = () => {
     const val = parseFloat(display);
     if (!isNaN(val)) {
-      setDisplay(String(-val));
+      if (val === 0) {
+        setDisplay(display.startsWith('-') ? '0' : '-0');
+      } else {
+        setDisplay(String(-val));
+      }
     }
   };
 
@@ -63,7 +91,6 @@ export function CalculatorModal({ isOpen, onClose }: CalculatorModalProps) {
     const current = parseFloat(display);
     if (isNaN(current)) return;
     if (prevValue !== null && operation) {
-      // Ex: 100 + 10% => 100 + (100 * 0.1)
       const percentVal = (prevValue * current) / 100;
       setDisplay(String(percentVal));
     } else {
@@ -93,33 +120,48 @@ export function CalculatorModal({ isOpen, onClose }: CalculatorModalProps) {
 
     if (prevValue === null) {
       setPrevValue(inputValue);
-    } else if (operation) {
+    } else if (operation && !waitingForOperand) {
       const result = calculate(prevValue, inputValue, operation);
       setPrevValue(result);
       setDisplay(String(Number(result.toFixed(6))));
-      setHistory((prev) => [
-        `${prevValue} ${operation} ${inputValue} = ${Number(result.toFixed(4))}`,
-        ...prev.slice(0, 4),
-      ]);
+      if (!isBalanceMode) {
+        setHistory((prev) => [
+          `${prevValue} ${operation} ${inputValue} = ${Number(result.toFixed(4))}`,
+          ...prev.slice(0, 4),
+        ]);
+      }
     }
 
     setWaitingForOperand(true);
     setOperation(nextOp);
   };
 
-  const handleEquals = () => {
+  const handleEquals = (): number => {
     const inputValue = parseFloat(display);
-    if (prevValue === null || !operation) return;
+    if (prevValue === null || !operation) return isNaN(inputValue) ? 0 : inputValue;
 
     const result = calculate(prevValue, inputValue, operation);
-    setDisplay(String(Number(result.toFixed(6))));
-    setHistory((prev) => [
-      `${prevValue} ${operation} ${inputValue} = ${Number(result.toFixed(4))}`,
-      ...prev.slice(0, 4),
-    ]);
+    const cleanResult = Number(result.toFixed(6));
+    setDisplay(String(cleanResult));
+    if (!isBalanceMode) {
+      setHistory((prev) => [
+        `${prevValue} ${operation} ${inputValue} = ${Number(result.toFixed(4))}`,
+        ...prev.slice(0, 4),
+      ]);
+    }
     setPrevValue(null);
     setOperation(null);
     setWaitingForOperand(true);
+    return cleanResult;
+  };
+
+  const handleApplyBalance = () => {
+    const finalVal = prevValue !== null && operation && !waitingForOperand
+      ? handleEquals()
+      : parseFloat(display);
+    const safeVal = Number.isFinite(finalVal) ? Number(finalVal.toFixed(2)) : 0;
+    onApply?.(safeVal);
+    onClose();
   };
 
   const handleCopy = () => {
@@ -135,7 +177,7 @@ export function CalculatorModal({ isOpen, onClose }: CalculatorModalProps) {
       if (!isOpen) return;
       if (e.key >= '0' && e.key <= '9') {
         handleDigit(e.key);
-      } else if (e.key === '.') {
+      } else if (e.key === '.' || e.key === ',') {
         handleDecimal();
       } else if (e.key === '+' || e.key === '-') {
         handleOperation(e.key);
@@ -146,14 +188,16 @@ export function CalculatorModal({ isOpen, onClose }: CalculatorModalProps) {
         handleOperation('÷');
       } else if (e.key === 'Enter' || e.key === '=') {
         e.preventDefault();
-        handleEquals();
+        if (isBalanceMode && e.key === 'Enter' && (prevValue === null || !operation)) {
+          handleApplyBalance();
+        } else {
+          handleEquals();
+        }
       } else if (e.key === 'Backspace') {
         handleBackspace();
-      } else if (e.key === 'Escape') {
-        handleClear();
       }
     },
-    [isOpen, display, prevValue, operation, waitingForOperand]
+    [isOpen, isBalanceMode, display, prevValue, operation, waitingForOperand]
   );
 
   useEffect(() => {
@@ -163,64 +207,67 @@ export function CalculatorModal({ isOpen, onClose }: CalculatorModalProps) {
 
   const numVal = parseFloat(display);
   const formattedCurrencyPreview = !isNaN(numVal) ? formatCurrency(numVal) : 'R$ 0,00';
+  const displayBr = display.replace('.', ',');
 
   return (
     <AppModal
       isOpen={isOpen}
       onClose={onClose}
-      title="Calculadora Financeira"
-      subtitle="Cálculos rápidos sem sair do aplicativo"
+      title={isBalanceMode ? 'Calcular saldo inicial' : 'Calculadora Financeira'}
+      subtitle={isBalanceMode ? 'Use ± para informar saldo negativo' : 'Cálculos rápidos sem sair do aplicativo'}
       maxWidth="sm"
     >
       <div className="space-y-4">
-        {/* Visor de Cálculo */}
+        {/* Visor de Cálculo (mesma fonte do app + tabular-nums) */}
         <div className="p-4 rounded-2xl bg-black/40 border border-white/10 text-right space-y-1">
-          <div className="text-[11px] text-slate-400 font-mono h-4 truncate">
-            {prevValue !== null && operation ? `${prevValue} ${operation}` : ' '}
+          <div className="text-xs text-slate-400 h-4 truncate tabular-nums">
+            {prevValue !== null && operation ? `${String(prevValue).replace('.', ',')} ${operation}` : ' '}
           </div>
-          <div className="text-2xl sm:text-3xl font-extrabold text-white font-mono truncate">
-            {display}
+          <div className="text-2xl sm:text-3xl font-extrabold text-white truncate tabular-nums tracking-tight">
+            {displayBr}
           </div>
-          <div className="flex items-center justify-between pt-1 border-t border-white/5">
-            <span className="text-[10px] text-slate-400">Em moeda:</span>
-            <span className="text-xs font-bold text-[#60A5FA]">
+          <div className="flex items-center justify-between pt-1.5 border-t border-white/5">
+            <span className="text-xs text-slate-400">{isBalanceMode ? 'Saldo final:' : 'Em moeda:'}</span>
+            <span className={`text-sm font-bold tabular-nums ${!isNaN(numVal) && numVal < 0 ? 'text-[#D94332]' : 'text-[#60A5FA]'}`}>
               {formattedCurrencyPreview}
             </span>
           </div>
         </div>
 
-        {/* Botão Copiar Resultado */}
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-slate-200 hover:text-white flex items-center gap-1.5 cursor-pointer transition"
-          >
-            {copied ? (
-              <>
-                <Check size={13} className="text-emerald-400" />
-                <span className="text-emerald-300">Copiado!</span>
-              </>
-            ) : (
-              <>
-                <Copy size={13} className="text-[#1877F2]" />
-                <span>Copiar valor</span>
-              </>
-            )}
-          </button>
+        {/* Ações rápidas (somente na calculadora geral) */}
+        {!isBalanceMode && (
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-slate-200 hover:text-white flex items-center gap-1.5 cursor-pointer transition"
+            >
+              {copied ? (
+                <>
+                  <Check size={13} className="text-emerald-400" />
+                  <span className="text-emerald-300">Copiado!</span>
+                </>
+              ) : (
+                <>
+                  <Copy size={13} className="text-[#1877F2]" />
+                  <span>Copiar valor</span>
+                </>
+              )}
+            </button>
 
-          <button
-            type="button"
-            onClick={handleClear}
-            className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-400 hover:text-white flex items-center gap-1 cursor-pointer transition"
-          >
-            <RotateCcw size={12} />
-            <span>Limpar (Esc)</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={handleClear}
+              className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-400 hover:text-white flex items-center gap-1 cursor-pointer transition"
+            >
+              <RotateCcw size={12} />
+              <span>Limpar</span>
+            </button>
+          </div>
+        )}
 
         {/* Teclado */}
-        <div className="grid grid-cols-4 gap-2 text-sm font-bold">
+        <div className="grid grid-cols-4 gap-2 text-base font-bold tabular-nums">
           <button
             type="button"
             onClick={handleClear}
@@ -231,17 +278,29 @@ export function CalculatorModal({ isOpen, onClose }: CalculatorModalProps) {
           <button
             type="button"
             onClick={handleToggleSign}
+            title="Alternar positivo / negativo"
             className="py-3 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer transition"
           >
             ±
           </button>
-          <button
-            type="button"
-            onClick={handlePercentage}
-            className="py-3 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer transition"
-          >
-            %
-          </button>
+          {isBalanceMode ? (
+            <button
+              type="button"
+              onClick={handleBackspace}
+              title="Apagar último dígito"
+              className="py-3 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 flex items-center justify-center cursor-pointer transition"
+            >
+              <Delete size={17} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handlePercentage}
+              className="py-3 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer transition"
+            >
+              %
+            </button>
+          )}
           <button
             type="button"
             onClick={() => handleOperation('÷')}
@@ -252,27 +311,16 @@ export function CalculatorModal({ isOpen, onClose }: CalculatorModalProps) {
             ÷
           </button>
 
-          <button
-            type="button"
-            onClick={() => handleDigit('7')}
-            className="py-3 rounded-xl bg-white/5 hover:bg-white/15 text-white cursor-pointer transition"
-          >
-            7
-          </button>
-          <button
-            type="button"
-            onClick={() => handleDigit('8')}
-            className="py-3 rounded-xl bg-white/5 hover:bg-white/15 text-white cursor-pointer transition"
-          >
-            8
-          </button>
-          <button
-            type="button"
-            onClick={() => handleDigit('9')}
-            className="py-3 rounded-xl bg-white/5 hover:bg-white/15 text-white cursor-pointer transition"
-          >
-            9
-          </button>
+          {['7', '8', '9'].map((d) => (
+            <button
+              key={d}
+              type="button"
+              onClick={() => handleDigit(d)}
+              className="py-3 rounded-xl bg-white/5 hover:bg-white/15 text-white cursor-pointer transition"
+            >
+              {d}
+            </button>
+          ))}
           <button
             type="button"
             onClick={() => handleOperation('×')}
@@ -283,27 +331,16 @@ export function CalculatorModal({ isOpen, onClose }: CalculatorModalProps) {
             ×
           </button>
 
-          <button
-            type="button"
-            onClick={() => handleDigit('4')}
-            className="py-3 rounded-xl bg-white/5 hover:bg-white/15 text-white cursor-pointer transition"
-          >
-            4
-          </button>
-          <button
-            type="button"
-            onClick={() => handleDigit('5')}
-            className="py-3 rounded-xl bg-white/5 hover:bg-white/15 text-white cursor-pointer transition"
-          >
-            5
-          </button>
-          <button
-            type="button"
-            onClick={() => handleDigit('6')}
-            className="py-3 rounded-xl bg-white/5 hover:bg-white/15 text-white cursor-pointer transition"
-          >
-            6
-          </button>
+          {['4', '5', '6'].map((d) => (
+            <button
+              key={d}
+              type="button"
+              onClick={() => handleDigit(d)}
+              className="py-3 rounded-xl bg-white/5 hover:bg-white/15 text-white cursor-pointer transition"
+            >
+              {d}
+            </button>
+          ))}
           <button
             type="button"
             onClick={() => handleOperation('-')}
@@ -314,27 +351,16 @@ export function CalculatorModal({ isOpen, onClose }: CalculatorModalProps) {
             -
           </button>
 
-          <button
-            type="button"
-            onClick={() => handleDigit('1')}
-            className="py-3 rounded-xl bg-white/5 hover:bg-white/15 text-white cursor-pointer transition"
-          >
-            1
-          </button>
-          <button
-            type="button"
-            onClick={() => handleDigit('2')}
-            className="py-3 rounded-xl bg-white/5 hover:bg-white/15 text-white cursor-pointer transition"
-          >
-            2
-          </button>
-          <button
-            type="button"
-            onClick={() => handleDigit('3')}
-            className="py-3 rounded-xl bg-white/5 hover:bg-white/15 text-white cursor-pointer transition"
-          >
-            3
-          </button>
+          {['1', '2', '3'].map((d) => (
+            <button
+              key={d}
+              type="button"
+              onClick={() => handleDigit(d)}
+              className="py-3 rounded-xl bg-white/5 hover:bg-white/15 text-white cursor-pointer transition"
+            >
+              {d}
+            </button>
+          ))}
           <button
             type="button"
             onClick={() => handleOperation('+')}
@@ -368,14 +394,26 @@ export function CalculatorModal({ isOpen, onClose }: CalculatorModalProps) {
           </button>
         </div>
 
-        {/* Histórico Recente */}
-        {history.length > 0 && (
+        {/* Botão de confirmação no modo saldo */}
+        {isBalanceMode && (
+          <button
+            type="button"
+            onClick={handleApplyBalance}
+            className="w-full py-3 rounded-full btn-vivid-blue text-sm font-bold text-white flex items-center justify-center gap-2 cursor-pointer transition"
+          >
+            <Check size={16} />
+            Aplicar saldo ({formattedCurrencyPreview})
+          </button>
+        )}
+
+        {/* Histórico Recente (somente na calculadora geral) */}
+        {!isBalanceMode && history.length > 0 && (
           <div className="p-2.5 rounded-xl bg-black/20 border border-white/5 space-y-1">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+            <div className="mf-label text-xs font-bold text-slate-500">
               Histórico
             </div>
             {history.map((h, i) => (
-              <div key={i} className="text-xs text-slate-400 font-mono truncate">
+              <div key={i} className="text-xs text-slate-400 tabular-nums truncate">
                 {h}
               </div>
             ))}

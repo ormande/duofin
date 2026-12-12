@@ -1,3 +1,4 @@
+import { matchesSearch } from '../../lib/search';
 import React, { useState } from 'react';
 import { ICON_CATALOG, VIVID_PALETTE, DynamicIcon } from '../../lib/icons';
 import { Search, Check } from 'lucide-react';
@@ -19,16 +20,14 @@ export function IconAndColorPicker({
 
   const iconEntries = Object.entries(ICON_CATALOG).filter(
     ([key, item]) =>
-      item.label.toLowerCase().includes(search.toLowerCase()) ||
-      item.group.toLowerCase().includes(search.toLowerCase()) ||
-      key.toLowerCase().includes(search.toLowerCase())
+      matchesSearch(search, item.label, item.group, key)
   );
 
   return (
     <div className="space-y-4">
       {/* Vivid Color Picker */}
       <div>
-        <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">
+        <label className="mf-label block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">
           Cor Vibrante
         </label>
         <div className="flex flex-wrap gap-2">
@@ -41,7 +40,7 @@ export function IconAndColorPicker({
                 onClick={() => onSelectColor(c.hex)}
                 title={c.name}
                 className={`w-8 h-8 rounded-full on-vivid flex items-center justify-center transition-transform cursor-pointer ${
-                  active ? 'scale-110 ring-2 ring-[#2563EB] shadow-md' : 'hover:scale-105 opacity-85 hover:opacity-100'
+                  active ? 'scale-110 shadow-[0_4px_14px_rgba(15,23,42,0.35)]' : 'hover:scale-105 opacity-85 hover:opacity-100'
                 }`}
                 style={{
                   backgroundColor: c.hex,
@@ -57,7 +56,7 @@ export function IconAndColorPicker({
       {/* Icon Library Picker */}
       <div>
         <div className="flex items-center justify-between mb-2">
-          <label className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+          <label className="mf-label text-xs font-semibold text-slate-600 dark:text-slate-300">
             Biblioteca de Ícones ({Object.keys(ICON_CATALOG).length} ícones)
           </label>
           <div className="relative w-44">
@@ -90,7 +89,7 @@ export function IconAndColorPicker({
                   isSelected
                     ? {
                         backgroundColor: `${selectedColor}35`,
-                        border: `1px solid ${selectedColor}`,
+                        boxShadow: `0 4px 14px ${selectedColor}55`,
                         color: selectedColor,
                       }
                     : undefined

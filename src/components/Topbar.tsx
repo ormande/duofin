@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Pop } from '../lib/motion';
+import { useDismissLayer } from '../lib/useDismissLayer';
 import { format, addMonths, subMonths, parseISO } from 'date-fns';
 import {
   ArrowLeft,
@@ -43,19 +45,17 @@ interface TopbarProps {
   onBack?: () => void;
   isSidebarCollapsed: boolean;
   member: { name: string; avatarColor?: string };
-  brandSubtitle: string;
-  logoSrc?: string;
 }
 
 const ROUND_BTN =
   'w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition cursor-pointer shadow-sm shrink-0';
 const SOFT_BTN =
-  'bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 border border-slate-200/80 dark:bg-[#31415b] dark:hover:bg-[#3d5171] dark:text-white dark:border-transparent';
+  'bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 border border-slate-200/80 dark:bg-[var(--mf-options)] dark:hover:bg-[var(--mf-options-hover)] dark:text-white dark:border-transparent';
 const SOFT_BTN_ACTIVE =
-  'bg-slate-200 text-slate-900 ring-2 ring-slate-400/40 border border-slate-300 dark:bg-[#31415b] dark:text-white dark:ring-white/30 dark:border-transparent';
+  'bg-slate-200 text-slate-900 shadow-[0_2px_8px_rgba(15,23,42,0.18)] dark:bg-[var(--mf-options)] dark:text-white';
 
 const MENU_PANEL =
-  'absolute right-0 top-12 z-40 rounded-2xl bg-white dark:bg-[#1E2536] border border-slate-200 dark:border-white/15 shadow-2xl p-1.5 space-y-0.5 text-xs animate-modal-panel text-left';
+  'absolute right-0 top-12 z-40 rounded-2xl bg-white dark:bg-[var(--bg-surface)] border border-slate-200 dark:border-white/15 shadow-2xl p-1.5 space-y-0.5 text-xs text-left';
 const ITEM_BASE =
   'w-full px-3 py-2 rounded-full flex items-center gap-2.5 font-medium text-left transition';
 const ITEM_ENABLED =
@@ -99,7 +99,7 @@ function MenuItem({
       {entry.checkbox && <MenuCheckbox checked={menu.checked(entry.id)} />}
       {Icon && entry.iconColor && (
         <span
-          className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 text-white on-vivid"
+          className="mf-icon w-6 h-6 rounded-full flex items-center justify-center shrink-0 text-white on-vivid"
           style={{ backgroundColor: entry.iconColor }}
         >
           <Icon size={14} />
@@ -131,13 +131,15 @@ function MenuItem({
         >
           {content}
         </button>
-        {subOpen && (
-          <div className="absolute right-full top-0 mr-1 w-52 rounded-2xl bg-white dark:bg-[#1E2536] border border-slate-200 dark:border-white/15 shadow-2xl p-1.5 space-y-0.5 text-xs animate-modal-panel z-50">
-            {entry.children.map((child) => (
-              <MenuItem key={child.id} entry={child} menu={menu} onClose={onClose} />
-            ))}
-          </div>
-        )}
+        <Pop
+          open={subOpen}
+          origin="top right"
+          className="absolute right-full top-0 mr-1 w-52 rounded-2xl bg-white dark:bg-[var(--bg-surface)] border border-slate-200 dark:border-white/15 shadow-2xl p-1.5 space-y-0.5 text-xs z-50"
+        >
+          {entry.children.map((child) => (
+            <MenuItem key={child.id} entry={child} menu={menu} onClose={onClose} />
+          ))}
+        </Pop>
       </div>
     );
   }
@@ -164,14 +166,16 @@ function MenuList({
   menu,
   onClose,
   width,
+  open,
 }: {
   nodes: Array<MenuNode>;
   menu: TopbarMenuContext;
   onClose: () => void;
   width: string;
+  open: boolean;
 }) {
   return (
-    <div onClick={(e) => e.stopPropagation()} className={`${MENU_PANEL} ${width}`}>
+    <Pop open={open} onClick={(e) => e.stopPropagation()} className={`${MENU_PANEL} ${width}`}>
       {nodes.map((node, index) =>
         node === 'divider' ? (
           <div key={`div-${index}`} className="h-px bg-slate-200 dark:bg-white/10 my-1" />
@@ -179,7 +183,7 @@ function MenuList({
           <MenuItem key={node.id} entry={node} menu={menu} onClose={onClose} />
         )
       )}
-    </div>
+    </Pop>
   );
 }
 
@@ -236,8 +240,6 @@ export function Topbar({
   onBack,
   isSidebarCollapsed,
   member,
-  brandSubtitle,
-  logoSrc = '/icon.svg',
 }: TopbarProps) {
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -247,22 +249,8 @@ export function Topbar({
     setOpenMenu(null);
   }, [configKey]);
 
-  // Fecha ao clicar fora ou pressionar Esc
-  useEffect(() => {
-    if (!openMenu) return;
-    const onDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpenMenu(null);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenMenu(null);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [openMenu]);
+  // Fecha ao clicar fora (sem repassar o clique) ou pressionar Esc
+  useDismissLayer(openMenu !== null, () => setOpenMenu(null), [rootRef]);
 
   const isDetail = config.mode === 'detail';
   const closeMenus = () => setOpenMenu(null);
@@ -281,14 +269,14 @@ export function Topbar({
           }
         }}
         className={`${ROUND_BTN} text-white on-vivid ${
-          openMenu === 'plus' ? 'ring-2 ring-white/40 rotate-45' : 'hover:brightness-110'
+          openMenu === 'plus' ? 'shadow-[0_4px_14px_rgba(0,0,0,0.30)] rotate-45' : 'hover:brightness-110'
         }`}
         style={{ backgroundColor: config.plus.color }}
       >
         <Plus size={18} className="transition-transform duration-200" />
       </button>
-      {openMenu === 'plus' && config.plus.items && (
-        <MenuList nodes={config.plus.items} menu={menu} onClose={closeMenus} width="w-56" />
+      {config.plus.items && (
+        <MenuList open={openMenu === 'plus'} nodes={config.plus.items} menu={menu} onClose={closeMenus} width="w-56" />
       )}
     </div>
   );
@@ -303,9 +291,7 @@ export function Topbar({
       >
         <MoreVertical size={18} />
       </button>
-      {openMenu === 'options' && (
-        <MenuList nodes={config.options} menu={menu} onClose={closeMenus} width="w-72" />
-      )}
+      <MenuList open={openMenu === 'options'} nodes={config.options} menu={menu} onClose={closeMenus} width="w-72" />
     </div>
   );
 
@@ -359,24 +345,26 @@ export function Topbar({
         <button
           type="button"
           onClick={onOpenSidebar}
-          className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-white cursor-pointer transition shrink-0"
+          className="topbar-on-blue w-10 h-10 rounded-full flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/10 max-lg:hover:bg-white/15 text-slate-700 dark:text-white cursor-pointer transition shrink-0"
           title={isSidebarCollapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
           aria-label="Menu lateral"
         >
           <Menu size={20} />
         </button>
 
-        <div className="flex items-center gap-2.5 select-none">
-          <img src={logoSrc} alt="DuoFin Logo" className="w-8 h-8 rounded-full shadow-sm shrink-0" />
-          <div className="flex flex-col">
-            <h1 className="text-base font-extrabold text-slate-900 dark:text-white tracking-tight leading-none">
-              Duo<span className="text-[#1877F2]">Fin</span>
-            </h1>
-            <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1 mt-0.5 leading-none">
-              <Cloud size={9} className="text-[#109868]" />
-              <span>{brandSubtitle}</span>
-            </span>
-          </div>
+        <div className="topbar-on-blue flex items-center gap-2.5 select-none">
+          {/* Marca do Kofre: K com fechadura (mesmo desenho de public/icon.svg) */}
+          <span
+            className="mf-icon w-8 h-8 rounded-[10px] bg-[#1877F2] max-lg:[html.light_&]:bg-white/20 flex items-center justify-center shrink-0"
+            aria-hidden
+          >
+            <svg viewBox="0 0 512 512" className="w-[22px] h-[22px]" fill="currentColor">
+              <path transform="translate(-22 0)" fillRule="evenodd" d="M132 112H244V196L338 112H424L300 252L424 400H334L244 316V400H132ZM174 247.9A26 26 0 1 1 202 247.9L214 310H162Z" />
+            </svg>
+          </span>
+          <h1 className="text-base font-extrabold text-slate-900 dark:text-white tracking-tight leading-none">
+            <span className="text-[#1877F2]">K</span>ofre
+          </h1>
         </div>
       </div>
 
@@ -392,7 +380,7 @@ export function Topbar({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Pesquisar"
-              className="w-full pl-9 pr-8 py-2 rounded-full bg-slate-100 dark:bg-black/25 border border-slate-200 dark:border-white/10 focus:border-[#1877F2] focus:ring-1 focus:ring-[#1877F2] text-xs text-slate-900 dark:text-white placeholder-slate-400 outline-none transition"
+              className="w-full pl-9 pr-8 py-2 rounded-full bg-slate-100 dark:bg-black/25 border border-slate-200 dark:border-white/10 focus:border-[#1877F2] focus:shadow-[var(--shadow-focus)] text-xs text-slate-900 dark:text-white placeholder-slate-400 outline-none transition"
             />
             {searchQuery && (
               <button
@@ -430,6 +418,8 @@ export function Topbar({
 
         {config.extraButtons.map((btn) => {
           const Icon = btn.icon;
+          // Botão liga/desliga (ex.: "Evolução" do Extrato) fica azul quando ativo.
+          const isOn = menu.checked(btn.id);
           return (
             <button
               key={btn.id}
@@ -437,8 +427,9 @@ export function Topbar({
               disabled={btn.pending}
               title={btn.pending ? `${btn.label} (em breve)` : btn.label}
               aria-label={btn.label}
+              aria-pressed={isOn || undefined}
               onClick={() => menu.run(btn.id)}
-              className={`${ROUND_BTN} ${SOFT_BTN} ${btn.pending ? 'opacity-50 cursor-not-allowed' : ''}`}
+              className={`${ROUND_BTN} ${isOn ? 'bg-[#1877F2] text-white hover:brightness-110' : SOFT_BTN} ${btn.pending ? 'opacity-50 cursor-not-allowed' : ''}`}
             >
               <Icon size={17} />
             </button>
@@ -452,7 +443,7 @@ export function Topbar({
         <button
           type="button"
           onClick={onOpenProfile}
-          className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center cursor-pointer transition shadow-sm ring-2 ring-white/15 hover:ring-[#1877F2] shrink-0"
+          className="mf-icon w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center cursor-pointer transition hover:brightness-110 shrink-0"
           style={{ backgroundColor: member.avatarColor || '#1877F2' }}
           title={`Perfil de ${member.name}`}
         >

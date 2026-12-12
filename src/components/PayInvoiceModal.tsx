@@ -142,7 +142,7 @@ export function PayInvoiceModal({
             <div className="text-xs text-slate-500 dark:text-slate-400">
               {invoicePaid > 0 ? 'Saldo Restante' : 'Total da Fatura'}
             </div>
-            <div className="text-lg font-bold text-[#D94332]">
+            <div className="mf-value text-lg font-bold text-[#D94332]">
               {formatCurrency(invoiceRemaining)}
             </div>
           </div>

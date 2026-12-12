@@ -35,8 +35,8 @@ export function AuthScreen({ onSuccess }: AuthScreenProps) {
     <div className="min-h-screen mf-canvas flex items-center justify-center p-4">
       <div className="w-full max-w-md mf-card rounded-2xl p-7 shadow-xl">
         <div className="text-center mb-6">
-          <img src="/icon.svg" alt="DuoFin" className="w-14 h-14 mx-auto mb-3 rounded-2xl" />
-          <h1 className="text-2xl font-extrabold text-white">DuoFin</h1>
+          <img src="/icon.svg" alt="Kofre" className="w-14 h-14 mx-auto mb-3 rounded-2xl" />
+          <h1 className="text-2xl font-extrabold text-white">Kofre</h1>
           <p className="text-sm text-slate-400">Suas finanças pessoais</p>
         </div>
         <div className="grid grid-cols-2 gap-2 mb-5">

@@ -12,7 +12,7 @@ export function LocalBackupButton({ workspace }: { workspace: WorkspaceData }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `duofin-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+    link.download = `kofre-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
     document.body.appendChild(link);
     link.click();
     link.remove();

@@ -167,15 +167,15 @@ export function InstallmentInvoiceModal({
         <div className="rounded-2xl bg-slate-100 dark:bg-white/5 p-4 space-y-2 text-xs">
           <div className="flex justify-between text-slate-600 dark:text-slate-300">
             <span>Valor original:</span>
-            <span className="font-semibold">{formatCurrency(totalToParcel)}</span>
+            <span className="mf-value font-semibold">{formatCurrency(totalToParcel)}</span>
           </div>
           <div className="flex justify-between text-slate-600 dark:text-slate-300">
             <span>Total com juros ({interestRate}% a.m.):</span>
-            <span className="font-semibold">{formatCurrency(totalWithInterest)}</span>
+            <span className="mf-value font-semibold">{formatCurrency(totalWithInterest)}</span>
           </div>
           <div className="flex justify-between text-sm font-bold text-slate-800 dark:text-white pt-1 border-t border-slate-200 dark:border-white/10">
             <span>{installmentCount} parcelas de:</span>
-            <span className="text-[#7C3AED]">{formatCurrency(installmentAmount)}</span>
+            <span className="mf-value text-[#7C3AED]">{formatCurrency(installmentAmount)}</span>
           </div>
         </div>
 
@@ -191,7 +191,7 @@ export function InstallmentInvoiceModal({
                   <CalendarClock size={13} className="text-slate-400" />
                   {item.num}ª parcela · {item.month}
                 </span>
-                <span className="font-semibold text-slate-800 dark:text-white">
+                <span className="mf-value font-semibold text-slate-800 dark:text-white">
                   {formatCurrency(item.amount)}
                 </span>
               </div>

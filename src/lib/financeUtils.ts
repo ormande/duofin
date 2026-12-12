@@ -109,7 +109,7 @@ export function getCardEffectiveCycleDates(
   const safeDueDay = Math.min(Math.max(1, baseDueDay), daysInMonth);
   let dueD = new Date(monthDate.getFullYear(), monthDate.getMonth(), safeDueDay);
 
-  if (card.dueOnBusinessDays) {
+  if (card.dueOnBusinessDays !== false) {
     dueD = adjustToBusinessDay(dueD, 'next');
   }
   const dueDateStr = format(dueD, 'yyyy-MM-dd');
@@ -481,7 +481,9 @@ export function calculateAccountBalance(
   invoicePayments: InvoicePayment[],
   upToMonth?: string,
   monthBalances: AccountMonthBalance[] = [],
-  goals: FinancialGoal[] = []
+  goals: FinancialGoal[] = [],
+  /** Faturas em aberto debitadas nesta conta no mês (só reduzem o previsto). */
+  openInvoicesDue = 0
 ): AccountBalanceResult {
   const overdraft = Math.max(0, account.overdraftLimit || 0);
 
@@ -538,12 +540,19 @@ export function calculateAccountBalance(
 
   for (const tx of transactions) {
     if (tx.paymentMethod !== 'account') continue;
-    if (tx.dueDate.slice(0, 7) !== upToMonth) continue;
+    const txMonth = tx.dueDate.slice(0, 7);
+    if (txMonth > upToMonth) continue;
 
     const delta = accountTxDelta(account.id, tx);
     if (!delta) continue;
-    projected += delta;
-    if (tx.status === 'paid') current += delta;
+    if (txMonth === upToMonth) {
+      projected += delta;
+      if (tx.status === 'paid') current += delta;
+    } else if (tx.status !== 'paid') {
+      // Pendentes de meses anteriores (atrasados, ou meses entre hoje e um mês futuro)
+      // não estão no saldo inicial, que só leva efetivados: entram no previsto.
+      projected += delta;
+    }
   }
 
   for (const payment of invoicePayments) {
@@ -559,6 +568,8 @@ export function calculateAccountBalance(
     projected -= contribution.amount;
   }
 
+  projected -= openInvoicesDue;
+
   const cur = Number(current.toFixed(2));
   const isUsingOverdraft = overdraft > 0 && cur < 0;
 
@@ -571,6 +582,150 @@ export function calculateAccountBalance(
     availableBalance: Number((cur + overdraft).toFixed(2)),
     isUsingOverdraft,
     overdraftUsed: isUsingOverdraft ? Math.min(overdraft, Math.abs(cur)) : 0,
+  };
+}
+
+export interface AccountMonthMetrics {
+  bal: AccountBalanceResult;
+  /** Efetivados no mês */
+  incomeMonth: number;
+  /** Despesas efetivadas + pagamentos de fatura feitos pela conta */
+  totalExpense: number;
+  transfCred: number;
+  /** Transferências debitadas + depósitos em objetivos */
+  transfDeb: number;
+  /** Pendentes com vencimento até o mês (inclui atrasados) */
+  pendingIncome: number;
+  pendingExpense: number;
+  pendingTransfCred: number;
+  pendingTransfDeb: number;
+  /** Faturas em aberto debitadas nesta conta até o mês */
+  invoicesDue: number;
+}
+
+/**
+ * Colunas do mês de uma conta (padrão MF): mesma base do saldo atual e do previsto,
+ * para que o detalhamento sempre feche a conta.
+ */
+export function getAccountMonthMetrics(
+  acc: BankAccount,
+  workspace: WorkspaceData,
+  month: string,
+  invoicesDue = 0
+): AccountMonthMetrics {
+  const bal = calculateAccountBalance(
+    acc,
+    workspace.transactions,
+    workspace.invoicePayments,
+    month,
+    workspace.accountMonthBalances || [],
+    workspace.goals || [],
+    invoicesDue
+  );
+
+  const m: AccountMonthMetrics = {
+    bal, incomeMonth: 0, totalExpense: 0, transfCred: 0, transfDeb: 0,
+    pendingIncome: 0, pendingExpense: 0, pendingTransfCred: 0, pendingTransfDeb: 0, invoicesDue,
+  };
+
+  for (const tx of workspace.transactions) {
+    if (tx.paymentMethod !== 'account') continue;
+    const txMonth = tx.dueDate.slice(0, 7);
+    if (txMonth > month) continue;
+    const paid = tx.status === 'paid';
+    if (paid && txMonth !== month) continue;
+    if (tx.type === 'income' && tx.accountId === acc.id) {
+      if (paid) m.incomeMonth += tx.amount; else m.pendingIncome += tx.amount;
+    } else if (tx.type === 'expense' && tx.accountId === acc.id) {
+      if (paid) m.totalExpense += tx.amount; else m.pendingExpense += tx.amount;
+    } else if (tx.type === 'transfer') {
+      if (tx.destinationAccountId === acc.id) {
+        if (paid) m.transfCred += tx.amount; else m.pendingTransfCred += tx.amount;
+      }
+      if (tx.accountId === acc.id) {
+        if (paid) m.transfDeb += tx.amount; else m.pendingTransfDeb += tx.amount;
+      }
+    }
+  }
+
+  for (const p of workspace.invoicePayments || []) {
+    if (p.accountId === acc.id && p.paidDate.slice(0, 7) === month) m.totalExpense += p.amount;
+  }
+  for (const goal of workspace.goals || []) for (const c of goal.contributions || []) {
+    if (c.accountId === acc.id && c.date.slice(0, 7) === month) m.transfDeb += c.amount;
+  }
+
+  return m;
+}
+
+export interface AccountsMonthSummary {
+  consolidated: {
+    initialBalance: number;
+    effectiveIncome: number;
+    effectiveExpense: number;
+    effectiveTransferCredit: number;
+    effectiveTransferDebit: number;
+    currentBalance: number;
+    ignoredBalance: number;
+    totalWithIgnored: number;
+  };
+  projected: {
+    pendingIncome: number;
+    pendingExpense: number;
+    pendingTransferCredit: number;
+    pendingTransferDebit: number;
+    pendingInvoices: number;
+    projectedBalance: number;
+  };
+  overdraftLimit: number;
+  includedCount: number;
+  ignoredCount: number;
+}
+
+/**
+ * Totais consolidados (só contas com includeInTotal) no formato do detalhamento.
+ * Usado pela tela de Contas e pelo Resumo, para os dois mostrarem os mesmos números.
+ */
+export function summarizeAccountsMonth(
+  items: { acc: BankAccount; metrics: AccountMonthMetrics }[],
+  unattributedInvoicesDue = 0,
+  includeOverdraft = false
+): AccountsMonthSummary {
+  const included = items.filter((i) => i.acc.includeInTotal);
+  const ignored = items.filter((i) => !i.acc.includeInTotal);
+  const sum = (list: typeof items, fn: (m: AccountMonthMetrics) => number) =>
+    Number(list.reduce((s, i) => s + fn(i.metrics), 0).toFixed(2));
+
+  const overdraftLimit = sum(included, (m) => m.bal.overdraftLimit || 0);
+  const extra = includeOverdraft ? overdraftLimit : 0;
+  const currentBalance = Number((sum(included, (m) => m.bal.currentBalance) + extra).toFixed(2));
+  const ignoredBalance = sum(ignored, (m) => m.bal.currentBalance);
+
+  return {
+    consolidated: {
+      // Com o cheque especial nos totais, o limite entra desde o saldo inicial para o detalhamento fechar.
+      initialBalance: Number((sum(included, (m) => m.bal.monthInitialBalance) + extra).toFixed(2)),
+      effectiveIncome: sum(included, (m) => m.incomeMonth),
+      effectiveExpense: sum(included, (m) => m.totalExpense),
+      effectiveTransferCredit: sum(included, (m) => m.transfCred),
+      effectiveTransferDebit: sum(included, (m) => m.transfDeb),
+      currentBalance,
+      ignoredBalance,
+      totalWithIgnored: Number((currentBalance + ignoredBalance).toFixed(2)),
+    },
+    projected: {
+      pendingIncome: sum(included, (m) => m.pendingIncome),
+      pendingExpense: sum(included, (m) => m.pendingExpense),
+      pendingTransferCredit: sum(included, (m) => m.pendingTransfCred),
+      pendingTransferDebit: sum(included, (m) => m.pendingTransfDeb),
+      pendingInvoices: Number((sum(included, (m) => m.invoicesDue) + unattributedInvoicesDue).toFixed(2)),
+      projectedBalance: Number(
+        (sum(included, (m) => m.bal.projectedBalance) - unattributedInvoicesDue + extra).toFixed(2)
+      ),
+    },
+    overdraftLimit,
+    includedCount: included.length,
+    ignoredCount: ignored.length,
   };
 }
 
@@ -974,6 +1129,82 @@ export function calculateCardLimitAndInvoice(
   };
 }
 
+export interface OpenInvoice {
+  card: CreditCard;
+  /** Mês da fatura (YYYY-MM) */
+  month: string;
+  /** Vencimento efetivo (YYYY-MM-DD) */
+  dueDate: string;
+  /** Valor ainda a pagar desta fatura (sem o saldo herdado do mês anterior) */
+  amount: number;
+}
+
+/**
+ * Faturas ainda em aberto que vencem até o mês: as atrasadas, a do mês e,
+ * olhando um mês futuro, as dos meses no meio do caminho.
+ */
+export function getOpenInvoices(
+  cards: CreditCard[],
+  transactions: Transaction[],
+  invoicePayments: InvoicePayment[],
+  month: string,
+  cardMonths: CreditCardMonth[] = []
+): OpenInvoice[] {
+  const result: OpenInvoice[] = [];
+  for (const card of cards) {
+    const invoiceMonths = new Set<string>();
+    for (const tx of transactions) {
+      if (tx.paymentMethod !== 'credit_card' || tx.cardId !== card.id || tx.type !== 'expense') continue;
+      const m = tx.invoiceMonth || tx.dueDate.slice(0, 7);
+      if (m <= month) invoiceMonths.add(m);
+    }
+    for (const cm of cardMonths) {
+      if (cm.cardId === card.id && cm.month <= month) invoiceMonths.add(cm.month);
+    }
+
+    for (const m of [...invoiceMonths].sort()) {
+      const stats = calculateCardLimitAndInvoice(card, transactions, invoicePayments, m, cardMonths);
+      if (stats.isPaid || stats.monthInvoiceRemaining <= 0) continue;
+      // Saldo devedor herdado do mês anterior já é contado na fatura daquele mês;
+      // só o carry-over lançado manualmente no ciclo pertence a este mês.
+      const explicitCarry = cardMonths.find((cm) => cm.cardId === card.id && cm.month === m)?.carryOverBalance;
+      const inherited = explicitCarry ? 0 : stats.carryOverBalance;
+      const amount = Number(Math.max(0, stats.monthInvoiceRemaining - inherited).toFixed(2));
+      if (amount > 0) result.push({ card, month: m, dueDate: stats.dueDateStr, amount });
+    }
+  }
+  return result;
+}
+
+/**
+ * Faturas em aberto até o mês, agrupadas pela conta de débito do cartão.
+ * Entram no saldo previsto: a conta só é debitada quando a fatura for paga.
+ * Chave '' = cartões sem conta de débito.
+ */
+export function getOpenInvoicesDueByAccount(
+  cards: CreditCard[],
+  transactions: Transaction[],
+  invoicePayments: InvoicePayment[],
+  month: string,
+  cardMonths: CreditCardMonth[] = []
+): Map<string, number> {
+  const byAccount = new Map<string, number>();
+  for (const inv of getOpenInvoices(cards, transactions, invoicePayments, month, cardMonths)) {
+    const key = inv.card.defaultAccountId || '';
+    byAccount.set(key, Number(((byAccount.get(key) || 0) + inv.amount).toFixed(2)));
+  }
+  return byAccount;
+}
+
+/** Soma das faturas em aberto cujo cartão não debita em nenhuma das contas informadas. */
+export function sumUnattributedInvoices(byAccount: Map<string, number>, accountIds: Set<string>): number {
+  let total = 0;
+  for (const [accountId, amount] of byAccount) {
+    if (!accountIds.has(accountId)) total += amount;
+  }
+  return Number(total.toFixed(2));
+}
+
 /** Mantém as compras do cartão alinhadas à quitação da respectiva fatura. */
 export function reconcileInvoiceTransactionStatuses(
   transactions: Transaction[],
@@ -1258,54 +1489,4 @@ export function reopenInvoiceOperation(
     };
   }
   return next;
-}
-
-/**
- * Calcula o "Acerto de Contas" do casal no mês para despesas com Split (Divididas)
- */
-export function calculateCoupleSettlement(
-  transactions: Transaction[],
-  selectedMonth: string,
-  dateFilterMode: 'dueDate' | 'registrationDate'
-): {
-  partnerOwesMe: number;
-  iOwePartner: number;
-  netBalance: number; // positivo = Ela me deve; negativo = Eu devo a ela
-  splitCount: number;
-} {
-  let partnerOwesMe = 0;
-  let iOwePartner = 0;
-  let splitCount = 0;
-
-  for (const tx of transactions) {
-    if (tx.type !== 'expense' || tx.isRefund) continue;
-    const refDate = dateFilterMode === 'dueDate' ? tx.dueDate : tx.registrationDate;
-    const txMonth = (tx.paymentMethod === 'credit_card' && tx.invoiceMonth && dateFilterMode === 'dueDate')
-      ? tx.invoiceMonth
-      : refDate.slice(0, 7);
-
-    if (txMonth !== selectedMonth) continue;
-
-    if (tx.responsibility === 'split') {
-      splitCount++;
-      if (tx.paidBy === 'me') {
-        partnerOwesMe += tx.partnerShareAmount;
-      } else if (tx.paidBy === 'partner') {
-        iOwePartner += tx.myShareAmount;
-      }
-    } else if (tx.responsibility === 'partner' && tx.paidBy === 'me') {
-      splitCount++;
-      partnerOwesMe += tx.amount;
-    } else if (tx.responsibility === 'me' && tx.paidBy === 'partner') {
-      splitCount++;
-      iOwePartner += tx.amount;
-    }
-  }
-
-  return {
-    partnerOwesMe,
-    iOwePartner,
-    netBalance: partnerOwesMe - iOwePartner,
-    splitCount,
-  };
 }

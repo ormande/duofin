@@ -22,6 +22,8 @@ interface AccountDetailsModalProps {
     pendingExpense: number;
     pendingTransferCredit: number;
     pendingTransferDebit: number;
+    /** Faturas de cartão em aberto que vencem no mês. */
+    pendingInvoices: number;
     projectedBalance: number;
   };
 }
@@ -61,41 +63,41 @@ export function AccountDetailsModal({
 
         {/* Seção: Consolidado */}
         <div className="space-y-2">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+          <div className="mf-label text-[11px] font-semibold text-slate-400 dark:text-slate-500">
             Consolidado
           </div>
           <div className="space-y-2 text-xs sm:text-sm">
             <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
               <span>Saldo inicial</span>
-              <span className={`font-medium ${consolidated.initialBalance < 0 ? 'text-[#D94332]' : 'text-slate-800 dark:text-slate-200'}`}>
+              <span className={`mf-value font-medium ${consolidated.initialBalance < 0 ? 'text-[#D94332]' : 'text-slate-800 dark:text-slate-200'}`}>
                 {formatCurrency(consolidated.initialBalance)}
               </span>
             </div>
 
             <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
               <span>Receitas efetivadas</span>
-              <span className="font-semibold text-[#109868]">
+              <span className="mf-value font-semibold text-[#109868]">
                 {formatCurrency(consolidated.effectiveIncome)}
               </span>
             </div>
 
             <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
               <span>Despesas efetivadas</span>
-              <span className="font-semibold text-[#D94332]">
+              <span className="mf-value font-semibold text-[#D94332]">
                 {formatCurrency(consolidated.effectiveExpense)}
               </span>
             </div>
 
             <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
               <span>Transf. creditadas efetivadas</span>
-              <span className="font-semibold text-[#109868]">
+              <span className="mf-value font-semibold text-[#109868]">
                 {formatCurrency(consolidated.effectiveTransferCredit)}
               </span>
             </div>
 
             <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
               <span>Transf. debitadas efetivadas</span>
-              <span className="font-semibold text-[#D94332]">
+              <span className="mf-value font-semibold text-[#D94332]">
                 {formatCurrency(consolidated.effectiveTransferDebit)}
               </span>
             </div>
@@ -104,52 +106,59 @@ export function AccountDetailsModal({
 
             <div className="flex items-center justify-between text-slate-900 dark:text-white font-bold text-sm sm:text-base">
               <span>Saldo atual</span>
-              <span className={consolidated.currentBalance < 0 ? 'text-[#D94332]' : ''}>{formatCurrency(consolidated.currentBalance)}</span>
+              <span className={`mf-value ${consolidated.currentBalance < 0 ? 'text-[#D94332]' : ''}`}>{formatCurrency(consolidated.currentBalance)}</span>
             </div>
 
             <div className="flex items-center justify-between text-slate-600 dark:text-slate-400 text-xs sm:text-sm">
               <span>Ignoradas nos totais</span>
-              <span className={consolidated.ignoredBalance < 0 ? 'text-[#D94332]' : ''}>{formatCurrency(consolidated.ignoredBalance)}</span>
+              <span className={`mf-value ${consolidated.ignoredBalance < 0 ? 'text-[#D94332]' : ''}`}>{formatCurrency(consolidated.ignoredBalance)}</span>
             </div>
 
             <div className="flex items-center justify-between text-slate-600 dark:text-slate-400 text-xs sm:text-sm">
               <span>Total com ignoradas</span>
-              <span className={consolidated.totalWithIgnored < 0 ? 'text-[#D94332]' : ''}>{formatCurrency(consolidated.totalWithIgnored)}</span>
+              <span className={`mf-value ${consolidated.totalWithIgnored < 0 ? 'text-[#D94332]' : ''}`}>{formatCurrency(consolidated.totalWithIgnored)}</span>
             </div>
           </div>
         </div>
 
         {/* Seção: Previsto */}
         <div className="space-y-2">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+          <div className="mf-label text-[11px] font-semibold text-slate-400 dark:text-slate-500">
             Previsto
           </div>
           <div className="space-y-2 text-xs sm:text-sm">
             <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
               <span>Receitas pendentes</span>
-              <span className="font-semibold text-slate-800 dark:text-slate-200">
+              <span className="mf-value font-semibold text-slate-800 dark:text-slate-200">
                 {formatCurrency(projected.pendingIncome)}
               </span>
             </div>
 
             <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
               <span>Despesas pendentes</span>
-              <span className="font-semibold text-[#D94332]">
+              <span className="mf-value font-semibold text-[#D94332]">
                 {formatCurrency(projected.pendingExpense)}
               </span>
             </div>
 
             <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
               <span>Transf. creditadas pendentes</span>
-              <span className="font-semibold text-[#109868]">
+              <span className="mf-value font-semibold text-[#109868]">
                 {formatCurrency(projected.pendingTransferCredit)}
               </span>
             </div>
 
             <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
               <span>Transf. debitadas pendentes</span>
-              <span className="font-semibold text-[#D94332]">
+              <span className="mf-value font-semibold text-[#D94332]">
                 {formatCurrency(projected.pendingTransferDebit)}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
+              <span>Faturas a pagar</span>
+              <span className="mf-value font-semibold text-[#D94332]">
+                {formatCurrency(projected.pendingInvoices)}
               </span>
             </div>
 
@@ -157,7 +166,7 @@ export function AccountDetailsModal({
 
             <div className="flex items-center justify-between text-slate-900 dark:text-white font-bold text-sm sm:text-base">
               <span>Saldo previsto</span>
-              <span className={projected.projectedBalance < 0 ? 'text-[#D94332]' : ''}>{formatCurrency(projected.projectedBalance)}</span>
+              <span className={`mf-value ${projected.projectedBalance < 0 ? 'text-[#D94332]' : ''}`}>{formatCurrency(projected.projectedBalance)}</span>
             </div>
           </div>
         </div>

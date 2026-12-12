@@ -54,9 +54,9 @@ export function AppCheckbox({
         } transition-all duration-150 cursor-pointer ${
           checked
             ? 'text-white border-transparent shadow-xs'
-            : 'border-slate-300 dark:border-white/25 bg-white dark:bg-white/5 hover:border-slate-400 dark:hover:border-white/40'
+            : 'bg-slate-200 dark:bg-white/15 shadow-[var(--shadow-inset)] hover:bg-slate-300 dark:hover:bg-white/25'
         }`}
-        style={checked ? { backgroundColor: color, borderColor: color } : undefined}
+        style={checked ? { backgroundColor: color } : undefined}
       >
         {checked && (
           <Check

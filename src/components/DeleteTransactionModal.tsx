@@ -38,7 +38,7 @@ export function DeleteTransactionModal({
           </div>
           <div className="min-w-0">
             <div className="text-sm font-bold text-white truncate">{transaction.description}</div>
-            <div className="text-base font-extrabold text-[#FF5252] mt-0.5">
+            <div className="mf-value text-base font-extrabold text-[#FF5252] mt-0.5">
               {formatCurrency(transaction.amount)}
             </div>
             <div className="flex items-center gap-3 text-[11px] text-slate-300 mt-1">

@@ -14,6 +14,8 @@ interface CurrencyInputProps {
   bare?: boolean;
   /** Permite alternar o sinal sem liberar valores negativos nos demais campos. */
   allowNegative?: boolean;
+  /** Oculta o botão ± dentro do campo (ex.: quando o sinal é ajustado na calculadora). */
+  hideNegativeToggle?: boolean;
   /** Permite selecionar e substituir todo o valor com Ctrl+A ou toque longo. */
   allowSelection?: boolean;
 }
@@ -33,6 +35,7 @@ export function CurrencyInput({
   plain = false,
   bare = false,
   allowNegative = false,
+  hideNegativeToggle = false,
   allowSelection = false,
 }: CurrencyInputProps) {
   const [negativeDraft, setNegativeDraft] = useState(value < 0);
@@ -125,7 +128,7 @@ export function CurrencyInput({
         <span className={`absolute ${plain ? 'left-0' : 'left-3.5'} top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400 pointer-events-none`}>
           R$
         </span>
-        {allowNegative && (
+        {allowNegative && !hideNegativeToggle && (
           <button
             type="button"
             onClick={() => setSignedAmount(Math.abs(value), !isNegative)}
@@ -148,8 +151,8 @@ export function CurrencyInput({
           onClick={handleClick}
           className={
             plain
-              ? `w-full bg-transparent border-0 outline-none ${allowNegative ? 'pl-16' : 'pl-8'} pr-1 py-1 text-xl font-extrabold text-left tracking-tight ${accentTextClass} ${className}`
-              : `w-full mf-input rounded-2xl ${allowNegative ? 'pl-16' : 'pl-10'} pr-4 py-2.5 text-base font-extrabold text-right tracking-tight ${accentTextClass} ${className}`
+              ? `w-full bg-transparent border-0 outline-none ${allowNegative && !hideNegativeToggle ? 'pl-16' : 'pl-8'} pr-1 py-1 text-xl font-extrabold text-left tracking-tight ${accentTextClass} ${className}`
+              : `w-full mf-input rounded-2xl ${allowNegative && !hideNegativeToggle ? 'pl-16' : 'pl-10'} pr-4 py-2.5 text-base font-extrabold text-right tracking-tight ${accentTextClass} ${className}`
           }
         />
       </div>

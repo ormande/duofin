@@ -1,193 +1,179 @@
-import React, { useMemo } from 'react';
-import { addMonths, format, parseISO, subMonths } from 'date-fns';
-import {
-  CalendarDays,
-  CheckCircle2,
-  Lock,
-  LockOpen,
-  RotateCcw,
-  Receipt,
-  ChevronRight,
-} from 'lucide-react';
+import { Pop } from '../lib/motion';
+import { useEffect, useMemo, useState } from 'react';
+import { format, parseISO } from 'date-fns';
+import { ptBR } from 'date-fns/locale';
+import { Eye, FileText, MoreVertical, RotateCcw, SlidersHorizontal, TrendingUp } from 'lucide-react';
 import { CreditCard, WorkspaceData } from '../types/finance';
-import {
-  calculateCardLimitAndInvoice,
-  formatCurrency,
-  formatMonthLabel,
-} from '../lib/financeUtils';
+import { calculateCardLimitAndInvoice, formatCurrency } from '../lib/financeUtils';
 import { AppModal } from './ui/AppModal';
+import { CardPicker, YearStepper } from './ui/CardPicker';
 
 interface InvoiceHistoryModalProps {
   isOpen: boolean;
   onClose: () => void;
-  card: CreditCard;
+  /** null = "Todos os cartões". */
+  card: CreditCard | null;
+  /** Troca de cartão dentro do modal. */
+  onChangeCard: (card: CreditCard | null) => void;
   selectedMonth: string;
   workspace: WorkspaceData;
+  /** Vai para a lista de cartões no mês escolhido. */
   onSelectMonth: (month: string) => void;
+  /** Abre a página detalhada do cartão escolhido naquele mês. */
+  onOpenStatement: (month: string) => void;
+  onAdjustInvoice: (month: string) => void;
   onReopenInvoice: (month: string) => void;
+  onOpenEvolution: () => void;
 }
 
+/**
+ * Histórico de faturas no modelo do Minhas Finanças: ano no topo, cartão escolhido
+ * e a lista dos 12 meses (mais recente primeiro) com valor e menu por fatura.
+ */
 export function InvoiceHistoryModal({
   isOpen,
   onClose,
   card,
+  onChangeCard,
   selectedMonth,
   workspace,
   onSelectMonth,
+  onOpenStatement,
+  onAdjustInvoice,
   onReopenInvoice,
+  onOpenEvolution,
 }: InvoiceHistoryModalProps) {
-  // Gera uma janela de 6 meses passados até 12 meses futuros
-  const monthsList = useMemo(() => {
-    const base = parseISO(`${selectedMonth}-01`);
-    const list: string[] = [];
-    for (let i = -6; i <= 12; i++) {
-      const d = addMonths(base, i);
-      list.push(format(d, 'yyyy-MM'));
+  const [year, setYear] = useState(() => Number(selectedMonth.slice(0, 4)));
+  const [menuMonth, setMenuMonth] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setYear(Number(selectedMonth.slice(0, 4)));
+      setMenuMonth(null);
+    }
+  }, [isOpen, selectedMonth]);
+
+  const pickerCards = workspace.cards.filter((c) => !c.archivedAt || c.id === card?.id);
+
+  const rows = useMemo(() => {
+    // "Todos os cartões" soma as faturas dos cartões ativos.
+    const targets = card ? [card] : workspace.cards.filter((c) => !c.archivedAt);
+    const list = [];
+    for (let m = 12; m >= 1; m--) {
+      const month = `${year}-${String(m).padStart(2, '0')}`;
+      const perCard = targets.map((c) =>
+        calculateCardLimitAndInvoice(c, workspace.transactions, workspace.invoicePayments, month, workspace.creditCardMonths || [])
+      );
+      const total = perCard.reduce((sum, st) => sum + st.monthInvoiceTotal, 0);
+      const paid = perCard.reduce((sum, st) => sum + st.monthInvoicePaid, 0);
+      const invoiceCount = perCard.filter((st) => st.monthInvoiceTotal > 0).length;
+      list.push({ month, total, paid, invoiceCount, stats: card ? perCard[0] : null });
     }
     return list;
-  }, [selectedMonth]);
+  }, [year, card, workspace.cards, workspace.transactions, workspace.invoicePayments, workspace.creditCardMonths]);
 
-  const cardMonthsData = useMemo(() => {
-    return monthsList.map((m) => {
-      const stats = calculateCardLimitAndInvoice(
-        card,
-        workspace.transactions,
-        workspace.invoicePayments,
-        m,
-        workspace.creditCardMonths || []
-      );
-      return {
-        month: m,
-        stats,
-        isCurrent: m === selectedMonth,
-      };
-    });
-  }, [monthsList, card, workspace.transactions, workspace.invoicePayments, workspace.creditCardMonths, selectedMonth]);
+  const yearTotal = rows.reduce((sum, r) => sum + r.total, 0);
+  const openMonth = (month: string) => {
+    if (card) onOpenStatement(month);
+    else onSelectMonth(month);
+    onClose();
+  };
+
+  const menuItem =
+    'w-full px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 flex items-center gap-2.5 cursor-pointer text-left text-xs font-medium text-slate-700 dark:text-slate-200';
 
   return (
-    <AppModal
-      isOpen={isOpen}
-      onClose={onClose}
-      title="Histórico de Faturas"
-      maxWidth="lg"
-    >
-      <div className="space-y-4 pt-1">
-        <div className="flex items-center justify-between px-1">
-          <div>
-            <div className="text-base font-bold text-slate-800 dark:text-white">
-              {card.name}
-            </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">
-              Acompanhamento de faturas passadas, abertas e projeções futuras
-            </div>
-          </div>
-          <div className="w-10 h-10 rounded-2xl bg-slate-100 dark:bg-white/10 flex items-center justify-center">
-            <Receipt size={20} className="text-[#1877F2]" />
-          </div>
-        </div>
+    <AppModal isOpen={isOpen} onClose={onClose} title="Histórico de faturas" maxWidth="md">
+      <div className="space-y-4">
+        <YearStepper year={year} onChange={setYear} />
+        <CardPicker cards={pickerCards} value={card} onChange={onChangeCard} />
 
-        <div className="max-h-[60vh] overflow-y-auto space-y-2 pr-1">
-          {cardMonthsData.map(({ month, stats, isCurrent }) => {
-            const isPaid = stats.isPaid;
-            const isClosed = stats.isClosed;
-
-            const badgeBg = isPaid
-              ? 'bg-[#109868]/10 text-[#109868] border-[#109868]/30'
-              : isClosed
-              ? 'bg-[#D94332]/10 text-[#D94332] border-[#D94332]/30'
-              : 'bg-[#1877F2]/10 text-[#1877F2] border-[#1877F2]/30';
-
-            const StatusIcon = isPaid ? CheckCircle2 : isClosed ? Lock : LockOpen;
-            const statusLabel = isPaid ? 'Paga' : isClosed ? 'Fechada' : 'Aberta';
-
+        <div className="max-h-[55vh] overflow-y-auto -mx-1 px-1">
+          {rows.map(({ month, stats, total, paid, invoiceCount }) => {
+            const isCurrent = month === selectedMonth;
+            const hasInvoice = total > 0 || paid > 0;
+            const status = !hasInvoice || !stats ? '' : stats.isPaid ? 'Paga' : stats.isClosed ? 'Fechada' : 'Aberta';
+            const statusColor = stats?.isPaid ? 'text-[#109868]' : stats?.isClosed ? 'text-[#D94332]' : 'text-[#1877F2]';
             return (
               <div
                 key={month}
-                className={`rounded-2xl border p-4 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                  isCurrent
-                    ? 'border-[#1877F2] bg-[#1877F2]/5 dark:bg-[#1877F2]/10 shadow-sm'
-                    : 'border-slate-200 dark:border-white/10 bg-white dark:bg-[#1E2536] hover:border-slate-300 dark:hover:border-white/20'
-                }`}
+                className="relative flex items-center gap-3 py-3.5 border-b border-slate-100 dark:border-white/5 last:border-b-0"
               >
-                <div className="flex items-start sm:items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => openMonth(month)}
+                  className="flex-1 min-w-0 text-left cursor-pointer"
+                  title={card ? 'Abrir esta fatura' : 'Ver os cartões neste mês'}
+                >
                   <span
-                    className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 border ${badgeBg}`}
+                    className={`block text-sm uppercase tracking-wide ${
+                      isCurrent ? 'text-[#1877F2] font-bold' : 'text-slate-800 dark:text-slate-100 font-medium'
+                    }`}
                   >
-                    <StatusIcon size={16} />
+                    {format(parseISO(`${month}-01`), 'MMMM', { locale: ptBR })}
                   </span>
-
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-slate-800 dark:text-white text-sm sm:text-base">
-                        {formatMonthLabel(month)}
-                      </span>
-                      {isCurrent && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#1877F2] text-white">
-                          Atual
-                        </span>
+                  {status && stats && (
+                    <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className={`font-semibold ${statusColor}`}>{status}</span>
+                      {' · vence '}
+                      {format(parseISO(stats.dueDateStr), 'dd/MM')}
+                    </span>
+                  )}
+                  {!card && invoiceCount > 0 && (
+                    <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                      {invoiceCount} {invoiceCount === 1 ? 'fatura' : 'faturas'}
+                    </span>
+                  )}
+                </button>
+                <span
+                  className={`mf-value text-sm tabular-nums ${
+                    hasInvoice ? 'font-bold text-slate-900 dark:text-white' : 'text-slate-400'
+                  }`}
+                >
+                  {formatCurrency(total)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMenuMonth(menuMonth === month ? null : month)}
+                  className="w-8 h-8 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 cursor-pointer shrink-0"
+                  title="Opções da fatura"
+                >
+                  <MoreVertical size={17} />
+                </button>
+                {menuMonth === month && (
+                  <div className="fixed inset-0 z-40" onClick={() => setMenuMonth(null)} />
+                )}
+                <Pop open={menuMonth === month} origin="top right" className="absolute right-9 top-2 z-50 w-48 rounded-2xl bg-white dark:bg-[var(--bg-elevated)] border border-slate-200 dark:border-white/15 shadow-2xl p-1.5">
+                      {card && (
+                        <button type="button" className={menuItem} onClick={() => { setMenuMonth(null); onOpenStatement(month); onClose(); }}>
+                          <FileText size={14} className="text-[#0E8C8C]" /> Extrato
+                        </button>
                       )}
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${badgeBg}`}>
-                        {statusLabel}
-                      </span>
-                    </div>
-
-                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-2">
-                      <span>Vencimento: {format(parseISO(stats.dueDateStr), 'dd/MM/yyyy')}</span>
-                      <span>•</span>
-                      <span>{stats.invoiceTransactions.length} lançamentos</span>
-                      {stats.carryOverBalance > 0 && (
-                        <>
-                          <span>•</span>
-                          <span className="text-amber-600 dark:text-amber-400">
-                            Rolagem: {formatCurrency(stats.carryOverBalance)}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-white/5">
-                  <div className="text-right">
-                    <div className="text-xs text-slate-400">Valor da fatura</div>
-                    <div className="text-sm sm:text-base font-bold text-slate-800 dark:text-white">
-                      {formatCurrency(stats.monthInvoiceTotal)}
-                    </div>
-                    {isPaid && stats.monthInvoicePaid > 0 && (
-                      <div className="text-[11px] text-[#109868] font-medium">
-                        Pago: {formatCurrency(stats.monthInvoicePaid)}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    {isPaid && (
-                      <button
-                        type="button"
-                        onClick={() => onReopenInvoice(month)}
-                        title="Reabrir fatura paga"
-                        className="p-2 rounded-xl text-slate-500 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition cursor-pointer"
-                      >
-                        <RotateCcw size={16} />
+                      <button type="button" className={menuItem} onClick={() => { setMenuMonth(null); onSelectMonth(month); onClose(); }}>
+                        <Eye size={14} className="text-slate-500" /> {card ? 'Ver cartões no mês' : 'Ir para o mês'}
                       </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSelectMonth(month);
-                        onClose();
-                      }}
-                      className="px-3 py-1.5 rounded-xl text-xs font-semibold text-[#1877F2] hover:bg-[#1877F2]/10 transition flex items-center gap-1 cursor-pointer"
-                    >
-                      <span>Ver</span>
-                      <ChevronRight size={14} />
-                    </button>
-                  </div>
-                </div>
+                      {card && (
+                        <button type="button" className={menuItem} onClick={() => { setMenuMonth(null); onAdjustInvoice(month); }}>
+                          <SlidersHorizontal size={14} className="text-[#1877F2]" /> Reajustar fatura
+                        </button>
+                      )}
+                      {card && stats?.isPaid && (
+                        <button type="button" className={menuItem} onClick={() => { setMenuMonth(null); onReopenInvoice(month); }}>
+                          <RotateCcw size={14} className="text-amber-600" /> Reabrir fatura
+                        </button>
+                      )}
+                      <button type="button" className={menuItem} onClick={() => { setMenuMonth(null); onOpenEvolution(); }}>
+                        <TrendingUp size={14} className="text-[#109868]" /> Evolução mensal
+                      </button>
+                    </Pop>
               </div>
             );
           })}
+        </div>
+
+        <div className="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-white/10 text-xs">
+          <span className="text-slate-500 dark:text-slate-400">Total de faturas em {year}</span>
+          <span className="mf-value text-sm font-bold text-slate-900 dark:text-white">{formatCurrency(yearTotal)}</span>
         </div>
       </div>
     </AppModal>

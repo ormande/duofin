@@ -1,5 +1,4 @@
 import { LogOut, Moon, Sun, User } from 'lucide-react';
-import { GlobalViewFilter, PersonRole } from '../types/finance';
 import { AppModal } from './ui/AppModal';
 
 interface ProfileModalProps {
@@ -7,17 +6,6 @@ interface ProfileModalProps {
   onClose: () => void;
   member: { name: string; avatarColor?: string };
   email?: string;
-  role: PersonRole;
-  partnerName: string;
-  meName: string;
-  viewFilter: GlobalViewFilter;
-  onChangeViewFilter: (filter: GlobalViewFilter) => void;
-  onSwitchRole: () => void;
-  roomToken?: string;
-  tokenCopied: boolean;
-  onCopyToken: () => void;
-  pendingApprovals: number;
-  onGoTo: (tab: 'settings' | 'approvals') => void;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   onLogout: () => void;
@@ -29,7 +17,7 @@ export function ProfileModal({
   return (
     <AppModal isOpen={isOpen} onClose={onClose} title="Meu perfil" maxWidth="md">
       <div className="space-y-5 text-center">
-        <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full text-white"
+        <div className="mf-icon mx-auto flex h-20 w-20 items-center justify-center rounded-full text-white"
           style={{ backgroundColor: member.avatarColor || '#1877F2' }}>
           <User size={32} />
         </div>

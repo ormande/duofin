@@ -59,11 +59,11 @@ export function InvestmentEvolutionModal({
         {/* Card Destaque de Patrimônio Investido */}
         <div className="p-4 rounded-2xl bg-gradient-to-r from-[#06B6D4]/20 via-[#1877F2]/15 to-transparent border border-[#06B6D4]/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <div className="text-[10px] uppercase font-bold tracking-wider text-[#06B6D4] flex items-center gap-1.5">
+            <div className="mf-label text-[10px] font-bold text-[#06B6D4] flex items-center gap-1.5">
               <TrendingUp size={14} />
               Total Aplicado em {formatMonthLabel(selectedMonth)}
             </div>
-            <div className="text-2xl font-extrabold text-white mt-1">
+            <div className="mf-value text-2xl font-extrabold text-white mt-1">
               {formatCurrency(totalInvested)}
             </div>
             <div className="text-xs text-slate-400 mt-0.5">
@@ -93,7 +93,7 @@ export function InvestmentEvolutionModal({
           </div>
         ) : (
           <div className="space-y-2">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
+            <div className="mf-label text-[10px] font-bold text-slate-400 px-1">
               Composição das Aplicações
             </div>
             {accountBalances.map(({ acc, bal }) => {
@@ -109,7 +109,7 @@ export function InvestmentEvolutionModal({
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
-                      className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm"
+                      className="mf-icon w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm"
                       style={{ backgroundColor: acc.color }}
                     >
                       <DynamicIcon name={acc.icon} size={18} />
@@ -119,13 +119,13 @@ export function InvestmentEvolutionModal({
                         {acc.name}
                       </div>
                       <div className="text-[11px] text-slate-400 truncate">
-                        {cat?.name || 'Investimentos'} • {acc.owner === 'both' ? 'Casal' : 'Individual'}
+                        {cat?.name || 'Investimentos'}
                       </div>
                     </div>
                   </div>
 
                   <div className="text-right shrink-0">
-                    <div className="text-sm font-extrabold text-white">
+                    <div className="mf-value text-sm font-extrabold text-white">
                       {formatCurrency(bal.currentBalance)}
                     </div>
                     <div className="text-[10px] font-bold text-[#06B6D4]">

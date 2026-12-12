@@ -79,14 +79,13 @@ const BLUE = '#1877F2';
 const RED = '#D94332';
 const GREEN = '#109868';
 const AMBER = '#F0B400';
-const PURPLE = '#7C3AED';
 
 const E_EXPENSE: MenuEntry = { id: 'new-expense', label: 'Despesa', icon: TrendingDown, iconColor: RED };
 const E_CARD_EXPENSE: MenuEntry = {
   id: 'new-card-expense',
   label: 'Despesa cartão',
   icon: CardIcon,
-  iconColor: PURPLE,
+  iconColor: BLUE, // mesma cor do formulário de despesa de cartão
 };
 const E_INCOME: MenuEntry = { id: 'new-income', label: 'Receita', icon: TrendingUp, iconColor: GREEN };
 const E_TRANSFER: MenuEntry = {
@@ -132,8 +131,8 @@ function getTransactionsConfig(sub: TxSubTab): TopbarConfig {
         { id: 'category-evolution', label: 'Evolução mensal' },
         TX_EXPORT,
         TX_SORT,
-        { id: 'change-categories', label: 'Alterar categorias', pending: true },
-        { id: 'statistics', label: 'Estatísticas', pending: true },
+        { id: 'change-categories', label: 'Alterar categorias' },
+        { id: 'statistics', label: 'Estatísticas' },
         LEGEND,
         CALCULATOR,
         { id: 'settings', label: 'Configurações' },
@@ -152,7 +151,7 @@ function getTransactionsConfig(sub: TxSubTab): TopbarConfig {
         { id: 'category-evolution', label: 'Evolução mensal' },
         TX_EXPORT,
         TX_SORT,
-        { id: 'change-categories', label: 'Alterar categorias', pending: true },
+        { id: 'change-categories', label: 'Alterar categorias' },
         LEGEND,
         CALCULATOR,
         { id: 'settings', label: 'Configurações' },
@@ -174,13 +173,13 @@ function getTransactionsConfig(sub: TxSubTab): TopbarConfig {
   return {
     ...base,
     extraButtons: [
-      { id: 'statement-evolution', label: 'Evolução', icon: TrendingUp, pending: true },
+      { id: 'statement-evolution', label: 'Evolução', icon: TrendingUp },
     ],
     plus: { color: BLUE, title: 'Novo lançamento', items: STANDARD_PLUS_ITEMS },
     options: [
       TX_EXPORT,
       CALCULATOR,
-      { id: 'configure-statement', label: 'Configurar extrato', pending: true },
+      { id: 'configure-statement', label: 'Configurar extrato' },
     ],
   };
 }
@@ -195,13 +194,12 @@ export function getTopbarConfig(ctx: TopbarContext): TopbarConfig {
         extraButtons: [],
         plus: { color: BLUE, title: 'Novo lançamento', items: STANDARD_PLUS_ITEMS },
         options: [
-          { id: 'privacy-mode', label: 'Modo privado', checkbox: true, pending: true },
-          { id: 'balance-details', label: 'Detalhamento do saldo', pending: true },
-          { id: 'balance-projection', label: 'Projeção de saldo', pending: true },
-          { id: 'configure-balance', label: 'Configurar saldo', pending: true },
-          { id: 'configure-summary', label: 'Configurar resumo', pending: true },
+          { id: 'privacy-mode', label: 'Modo privado', checkbox: true },
+          { id: 'balance-details', label: 'Detalhamento do saldo' },
+          { id: 'balance-projection', label: 'Projeção de saldo' },
+          { id: 'configure-balance', label: 'Configurar saldo' },
+          { id: 'configure-summary', label: 'Configurar resumo' },
           CALCULATOR,
-          { id: 'help', label: 'Ajuda', pending: true },
           { id: 'sync-status', label: 'Status Sync' },
         ],
       };
@@ -221,7 +219,6 @@ export function getTopbarConfig(ctx: TopbarContext): TopbarConfig {
           ],
         },
         options: [
-          { id: 'group-accounts', label: 'Criar grupo de contas' },
           { id: 'filter-investments', label: 'Filtrar contas para investimento' },
           { id: 'archived-accounts', label: 'Arquivadas' },
           {
@@ -251,10 +248,10 @@ export function getTopbarConfig(ctx: TopbarContext): TopbarConfig {
         mode: 'default',
         search: false,
         month: true,
-        toggle: { id: 'current-invoices', label: 'Faturas atuais', pending: true },
+        toggle: { id: 'current-invoices', label: 'Faturas atuais' },
         extraButtons: [
-          { id: 'cards-evolution', label: 'Evolução mensal', icon: TrendingUp, pending: true },
-          { id: 'cards-invoice-history', label: 'Histórico de faturas', icon: History, pending: true },
+          { id: 'cards-evolution', label: 'Evolução mensal', icon: TrendingUp },
+          { id: 'cards-invoice-history', label: 'Histórico de faturas', icon: History },
         ],
         plus: {
           color: BLUE,
@@ -266,10 +263,9 @@ export function getTopbarConfig(ctx: TopbarContext): TopbarConfig {
           ],
         },
         options: [
-          { id: 'simple-list', label: 'Lista simples', checkbox: true, pending: true },
-          { id: 'cards-sort', label: 'Ordenar', pending: true },
-          { id: 'archived-cards', label: 'Arquivados', pending: true },
-          { id: 'help', label: 'Ajuda', pending: true },
+          { id: 'simple-list', label: 'Lista simples', checkbox: true },
+          { id: 'cards-sort', label: 'Ordenar' },
+          { id: 'archived-cards', label: 'Arquivados' },
         ],
       };
 
@@ -289,11 +285,11 @@ export function getTopbarConfig(ctx: TopbarContext): TopbarConfig {
           ],
         },
         options: [
-          { id: 'move-next-due', label: 'Mover para o próximo vencimento', pending: true },
+          { id: 'move-next-due', label: 'Mover para o próximo vencimento' },
           { id: 'adjust-invoice', label: 'Reajustar fatura' },
           { id: 'installment-invoice', label: 'Parcelar fatura' },
           { id: 'invoice-history', label: 'Histórico de faturas' },
-          { id: 'associated-expenses', label: 'Despesas associadas', pending: true },
+          { id: 'associated-expenses', label: 'Despesas associadas' },
           CALCULATOR,
         ],
       };

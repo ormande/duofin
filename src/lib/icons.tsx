@@ -1,4 +1,5 @@
 import React from 'react';
+import { getBankLogoByIcon } from './bankLogos';
 import {
   Wallet, CreditCard, Landmark, PiggyBank, Banknote, Coins, TrendingUp, TrendingDown,
   ShoppingCart, ShoppingBag, Utensils, Coffee, Pizza, Wine, Home, Key, Lightbulb,
@@ -97,30 +98,30 @@ export const ICON_CATALOG: Record<string, { component: React.ComponentType<{ cla
   Award: { component: Award, label: 'Bônus / Prêmio', group: 'Trabalho & Estudo' },
 
   // Família, Pets & Metas
-  Heart: { component: Heart, label: 'Casal / Encontro', group: 'Casal & Metas' },
-  Users: { component: Users, label: 'Família', group: 'Casal & Metas' },
-  User: { component: User, label: 'Pessoal', group: 'Casal & Metas' },
-  Dog: { component: Dog, label: 'Pet / Cachorro', group: 'Casal & Metas' },
-  Cat: { component: Cat, label: 'Gato / Vet', group: 'Casal & Metas' },
-  Target: { component: Target, label: 'Meta / Objetivo', group: 'Casal & Metas' },
-  Sparkles: { component: Sparkles, label: 'Sonho / Especial', group: 'Casal & Metas' },
-  Flame: { component: Flame, label: 'Urgente / Destaque', group: 'Casal & Metas' },
-  Zap: { component: Zap, label: 'Rápido', group: 'Casal & Metas' },
-  Star: { component: Star, label: 'Favorito', group: 'Casal & Metas' },
-  Crown: { component: Crown, label: 'Premium', group: 'Casal & Metas' },
-  Gem: { component: Gem, label: 'Joia / Casamento', group: 'Casal & Metas' },
-  ShieldCheck: { component: ShieldCheck, label: 'Seguro / Reserva', group: 'Casal & Metas' },
-  Tag: { component: Tag, label: 'Etiqueta', group: 'Casal & Metas' },
-  Package: { component: Package, label: 'Encomenda', group: 'Casal & Metas' },
-  Truck: { component: Truck, label: 'Frete / Mudança', group: 'Casal & Metas' },
-  Globe: { component: Globe, label: 'Internacional', group: 'Casal & Metas' },
-  Layers: { component: Layers, label: 'Outros', group: 'Casal & Metas' },
-  Calendar: { component: Calendar, label: 'Mensalidade', group: 'Casal & Metas' },
-  Clock: { component: Clock, label: 'Temporário', group: 'Casal & Metas' },
-  Bell: { component: Bell, label: 'Lembrete', group: 'Casal & Metas' },
-  Smile: { component: Smile, label: 'Bem-estar', group: 'Casal & Metas' },
-  Sun: { component: Sun, label: 'Férias / Verão', group: 'Casal & Metas' },
-  Umbrella: { component: Umbrella, label: 'Imprevisto', group: 'Casal & Metas' },
+  Heart: { component: Heart, label: 'Amor / Encontro', group: 'Pessoal & Metas' },
+  Users: { component: Users, label: 'Família', group: 'Pessoal & Metas' },
+  User: { component: User, label: 'Pessoal', group: 'Pessoal & Metas' },
+  Dog: { component: Dog, label: 'Pet / Cachorro', group: 'Pessoal & Metas' },
+  Cat: { component: Cat, label: 'Gato / Vet', group: 'Pessoal & Metas' },
+  Target: { component: Target, label: 'Meta / Objetivo', group: 'Pessoal & Metas' },
+  Sparkles: { component: Sparkles, label: 'Sonho / Especial', group: 'Pessoal & Metas' },
+  Flame: { component: Flame, label: 'Urgente / Destaque', group: 'Pessoal & Metas' },
+  Zap: { component: Zap, label: 'Rápido', group: 'Pessoal & Metas' },
+  Star: { component: Star, label: 'Favorito', group: 'Pessoal & Metas' },
+  Crown: { component: Crown, label: 'Premium', group: 'Pessoal & Metas' },
+  Gem: { component: Gem, label: 'Joia / Casamento', group: 'Pessoal & Metas' },
+  ShieldCheck: { component: ShieldCheck, label: 'Seguro / Reserva', group: 'Pessoal & Metas' },
+  Tag: { component: Tag, label: 'Etiqueta', group: 'Pessoal & Metas' },
+  Package: { component: Package, label: 'Encomenda', group: 'Pessoal & Metas' },
+  Truck: { component: Truck, label: 'Frete / Mudança', group: 'Pessoal & Metas' },
+  Globe: { component: Globe, label: 'Internacional', group: 'Pessoal & Metas' },
+  Layers: { component: Layers, label: 'Outros', group: 'Pessoal & Metas' },
+  Calendar: { component: Calendar, label: 'Mensalidade', group: 'Pessoal & Metas' },
+  Clock: { component: Clock, label: 'Temporário', group: 'Pessoal & Metas' },
+  Bell: { component: Bell, label: 'Lembrete', group: 'Pessoal & Metas' },
+  Smile: { component: Smile, label: 'Bem-estar', group: 'Pessoal & Metas' },
+  Sun: { component: Sun, label: 'Férias / Verão', group: 'Pessoal & Metas' },
+  Umbrella: { component: Umbrella, label: 'Imprevisto', group: 'Pessoal & Metas' },
 };
 
 export function DynamicIcon({
@@ -134,6 +135,33 @@ export function DynamicIcon({
   className?: string;
   style?: React.CSSProperties;
 }) {
+  const bank = getBankLogoByIcon(name);
+  if (bank) {
+    if (bank.fullBleed) {
+      return (
+        <img
+          src={bank.logo}
+          alt={bank.name}
+          draggable={false}
+          className={`w-full h-full object-cover rounded-full ${className}`}
+          style={style}
+        />
+      );
+    }
+    return (
+      <span
+        className={`w-full h-full rounded-full flex items-center justify-center p-1.5 overflow-hidden ${className}`}
+        style={{ backgroundColor: bank.badgeBg, ...style }}
+      >
+        <img
+          src={bank.logo}
+          alt={bank.name}
+          draggable={false}
+          className="w-full h-full object-contain"
+        />
+      </span>
+    );
+  }
   const entry = ICON_CATALOG[name] || ICON_CATALOG.Wallet;
   const IconComponent = entry.component;
   return <IconComponent size={size} className={className} style={style} />;

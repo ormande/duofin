@@ -8,6 +8,7 @@ import {
   formatMonthLabel,
 } from '../lib/financeUtils';
 import { AppModal } from './ui/AppModal';
+import { DynamicIcon } from '../lib/icons';
 
 interface CardAnalysisModalProps {
   isOpen: boolean;
@@ -47,7 +48,11 @@ export function CardAnalysisModal({
         workspace.creditCardMonths || []
       );
     });
-    const avg = list.reduce((a, b) => a + b.monthInvoiceTotal, 0) / 3;
+    // Média só dos meses que tiveram fatura (cartão novo não puxa a média pra baixo).
+    const withInvoice = list.filter((st) => st.monthInvoiceTotal > 0);
+    const avg = withInvoice.length
+      ? withInvoice.reduce((a, b) => a + b.monthInvoiceTotal, 0) / withInvoice.length
+      : 0;
     return { list, avg };
   }, [card, selectedMonth, workspace.transactions, workspace.invoicePayments, workspace.creditCardMonths]);
 
@@ -61,7 +66,7 @@ export function CardAnalysisModal({
   const topCategory = useMemo(() => {
     const map = new Map<string, number>();
     for (const tx of currentStats.invoiceTransactions) {
-      if (tx.isRefund) continue;
+      if (tx.isRefund || tx.isIgnored) continue;
       map.set(tx.categoryId, (map.get(tx.categoryId) || 0) + tx.amount);
     }
     let topId = '';
@@ -80,7 +85,7 @@ export function CardAnalysisModal({
     <AppModal
       isOpen={isOpen}
       onClose={onClose}
-      title="Inteligência Financeira do Cartão"
+      title="Análise do cartão"
       maxWidth="md"
     >
       <div className="space-y-4 pt-1 text-slate-800 dark:text-slate-100">
@@ -88,7 +93,7 @@ export function CardAnalysisModal({
           <div>
             <div className="text-base font-bold">{card.name}</div>
             <div className="text-xs text-slate-500 dark:text-slate-400">
-              Análise inteligente da fatura de {formatMonthLabel(selectedMonth)}
+              Fatura de {formatMonthLabel(selectedMonth)}
             </div>
           </div>
           <div className="w-10 h-10 rounded-2xl bg-amber-100 dark:bg-amber-950/40 flex items-center justify-center">
@@ -120,12 +125,21 @@ export function CardAnalysisModal({
                 ? `Gastos ${pctFromAvg}% acima da sua média recente`
                 : pctFromAvg < -15
                 ? `Economia de ${Math.abs(pctFromAvg)}% em relação à média`
-                : 'Gastos dentro do padrão usual'}
+                : prevMonthsStats.avg > 0
+                ? 'Gastos dentro do padrão usual'
+                : 'Ainda sem histórico para comparar'}
             </div>
-            <div className="opacity-90">
-              Esta fatura soma <strong>{formatCurrency(currentStats.monthInvoiceTotal)}</strong>,
-              enquanto sua média dos últimos 3 meses foi de{' '}
-              <strong>{formatCurrency(prevMonthsStats.avg)}</strong>.
+            <div className="mf-value opacity-90">
+              Esta fatura soma <strong>{formatCurrency(currentStats.monthInvoiceTotal)}</strong>
+              {prevMonthsStats.avg > 0 ? ',' : ''}
+              {prevMonthsStats.avg > 0 ? (
+                <>
+                  {' '}enquanto sua média dos últimos 3 meses foi de{' '}
+                  <strong>{formatCurrency(prevMonthsStats.avg)}</strong>.
+                </>
+              ) : (
+                '. Nos 3 meses anteriores não houve fatura neste cartão.'
+              )}
             </div>
           </div>
         </div>
@@ -136,10 +150,10 @@ export function CardAnalysisModal({
             <div className="rounded-2xl border border-slate-200 dark:border-white/10 p-3.5 flex items-center justify-between text-xs">
               <div className="flex items-center gap-2.5">
                 <span
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-white shrink-0 font-bold"
+                  className="mf-icon w-8 h-8 rounded-full flex items-center justify-center text-white shrink-0 font-bold"
                   style={{ backgroundColor: topCategory.cat.color || '#7C3AED' }}
                 >
-                  %
+                  <DynamicIcon name={topCategory.cat.icon} size={15} />
                 </span>
                 <div>
                   <div className="font-semibold text-slate-800 dark:text-white">
@@ -154,7 +168,7 @@ export function CardAnalysisModal({
                   </div>
                 </div>
               </div>
-              <div className="font-bold text-sm text-slate-800 dark:text-white">
+              <div className="mf-value font-bold text-sm text-slate-800 dark:text-white">
                 {formatCurrency(topCategory.amount)}
               </div>
             </div>
@@ -164,17 +178,17 @@ export function CardAnalysisModal({
           <div className="rounded-2xl border border-slate-200 dark:border-white/10 p-3.5 flex items-center justify-between text-xs">
             <div className="flex items-center gap-2.5">
               <span
-                className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                className={`mf-icon w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
                   currentStats.usagePercent > 80
-                    ? 'bg-red-100 text-red-600'
-                    : 'bg-blue-100 text-[#1877F2]'
+                    ? 'bg-[#D94332]'
+                    : 'bg-[#1877F2]'
                 }`}
               >
                 <AlertTriangle size={16} />
               </span>
               <div>
                 <div className="font-semibold text-slate-800 dark:text-white">
-                  Comprometimento Global do Limite
+                  Uso do limite
                 </div>
                 <div className="text-slate-500 dark:text-slate-400">
                   {currentStats.usagePercent}% do limite está travado com faturas e parcelas
@@ -183,7 +197,7 @@ export function CardAnalysisModal({
             </div>
             <div className="text-right">
               <div className="text-[11px] text-slate-400">Livre</div>
-              <div className="font-bold text-emerald-600">
+              <div className="mf-value font-bold text-emerald-600">
                 {formatCurrency(currentStats.availableLimit)}
               </div>
             </div>

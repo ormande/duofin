@@ -181,7 +181,7 @@ export function CategoriesView({
       {/* Header Solid Card */}
       <div className="mf-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-base sm:text-lg font-extrabold text-white">
+          <h2 className="mf-page-title text-base sm:text-lg font-extrabold text-white">
             Categorias & tags
           </h2>
           <p className="text-xs text-slate-400">
@@ -310,7 +310,7 @@ export function CategoriesView({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0">
                       <span
-                        className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm"
+                        className="mf-icon w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm"
                         style={{ backgroundColor: cat.color }}
                       >
                         <DynamicIcon name={cat.icon} size={18} />
@@ -361,7 +361,7 @@ export function CategoriesView({
                           <div className="flex items-center gap-2 min-w-0">
                             <CornerDownRight size={13} className="text-slate-400 shrink-0" />
                             <span
-                              className="w-5 h-5 rounded-full flex items-center justify-center text-white shrink-0"
+                              className="mf-icon w-5 h-5 rounded-full flex items-center justify-center text-white shrink-0"
                               style={{ backgroundColor: sub.color }}
                             >
                               <DynamicIcon name={sub.icon} size={11} />
@@ -428,7 +428,7 @@ export function CategoriesView({
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0">
                       <span
-                        className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm"
+                        className="mf-icon w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm"
                         style={{ backgroundColor: accCat.color }}
                       >
                         <DynamicIcon name={accCat.icon} size={18} />
@@ -483,7 +483,7 @@ export function CategoriesView({
                   {/* Contas vinculadas a esta categoria */}
                   {linkedAccounts.length > 0 && (
                     <div className="p-2.5 rounded-xl bg-black/20 border border-white/5 space-y-1">
-                      <div className="text-[10px] uppercase font-bold text-slate-400">
+                      <div className="mf-label text-[10px] font-bold text-slate-400">
                         Contas nesta categoria:
                       </div>
                       <div className="flex flex-wrap gap-1.5">
@@ -571,7 +571,7 @@ export function CategoriesView({
         <form onSubmit={handleSaveCategoryForm} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+              <label className="mf-label block text-xs font-semibold text-slate-300 mb-1.5">
                 Nome da categoria
               </label>
               <input
@@ -651,7 +651,7 @@ export function CategoriesView({
       >
         <form onSubmit={handleSaveAccountCatForm} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+            <label className="mf-label block text-xs font-semibold text-slate-300 mb-1.5">
               Nome da categoria de conta
             </label>
             <input
@@ -816,7 +816,7 @@ export function CategoriesView({
       >
         <form onSubmit={handleSaveTagForm} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+            <label className="mf-label block text-xs font-semibold text-slate-300 mb-1.5">
               Nome da tag (sem #)
             </label>
             <input

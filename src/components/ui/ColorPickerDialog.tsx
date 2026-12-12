@@ -1,53 +1,29 @@
 import React, { useState } from 'react';
-import { Check, Palette, Sparkles, Hash } from 'lucide-react';
+import { Check, Palette, Hash } from 'lucide-react';
+import { DynamicIcon } from '../../lib/icons';
 import { AppModal } from './AppModal';
 
 /**
- * Paleta curada padrão Minhas Finanças / Fintechs
- * Extraída do SQLite oficial (despesas_cat, receitas_cat, contas_cat, cartoes_credito)
+ * Paleta com cores bem distintas entre si (uma por família), para não
+ * existirem dois tons quase iguais lado a lado.
  */
 export const MINHAS_FINANCAS_PALETTE = [
-  // Ciano / Petróleo / Teal (Clássico Minhas Finanças #00838F)
-  { name: 'Petróleo MF', hex: '#00838F' },
-  { name: 'Verde Petróleo', hex: '#00897B' },
-  { name: 'Teal Escuro', hex: '#009688' },
-  { name: 'Ciano Vibrante', hex: '#00BCD4' },
-
-  // Verdes (Dinheiro, Receita, Investimento)
-  { name: 'Verde Esmeralda', hex: '#14A05D' },
-  { name: 'Verde Floresta', hex: '#109868' },
-  { name: 'Verde Folha', hex: '#4CAF50' },
-  { name: 'Verde Limão', hex: '#2BAF2B' },
-
-  // Azuis (Institucional, Bancos, Cartões)
-  { name: 'Azul Real', hex: '#1877F2' },
-  { name: 'Azul Safira', hex: '#1E88E5' },
-  { name: 'Azul Céu', hex: '#2196F3' },
-  { name: 'Azul Marinho', hex: '#1565C0' },
-
-  // Roxos / Violetas / Nubank
-  { name: 'Roxo Nubank', hex: '#820AD1' },
-  { name: 'Violeta MF', hex: '#7E57C2' },
-  { name: 'Índigo Profundo', hex: '#3F51B5' },
-  { name: 'Índigo Médio', hex: '#5C6BC0' },
-
-  // Vermelhos / Rosas / Coral
-  { name: 'Vermelho Coral', hex: '#EF5350' },
-  { name: 'Vermelho Carmesim', hex: '#DD4E3E' },
-  { name: 'Rosa Orquídea', hex: '#AB47BC' },
-  { name: 'Rosa Choque', hex: '#E91E63' },
-
-  // Laranjas / Amarelos / Inter
-  { name: 'Laranja Inter', hex: '#FF7A00' },
-  { name: 'Laranja Quente', hex: '#FFA726' },
-  { name: 'Amarelo Ouro', hex: '#FBC02D' },
-  { name: 'Amarelo Mostarda', hex: '#FDD835' },
-
-  // Neutros / Terrosos / Titânio / C6
-  { name: 'Marrom Terra', hex: '#795548' },
-  { name: 'Marrom Claro', hex: '#8D6E63' },
-  { name: 'Ardósia / Slate', hex: '#78909C' },
-  { name: 'Grafite Titânio', hex: '#374151' },
+  { name: 'Azul', hex: '#1877F2' },
+  { name: 'Azul-marinho', hex: '#1E40AF' },
+  { name: 'Índigo', hex: '#4F46E5' },
+  { name: 'Roxo', hex: '#7C3AED' },
+  { name: 'Magenta', hex: '#C026D3' },
+  { name: 'Rosa', hex: '#DB2777' },
+  { name: 'Vinho', hex: '#9F1239' },
+  { name: 'Vermelho', hex: '#D94332' },
+  { name: 'Laranja', hex: '#F97316' },
+  { name: 'Amarelo', hex: '#EAB308' },
+  { name: 'Verde-limão', hex: '#65A30D' },
+  { name: 'Verde', hex: '#109868' },
+  { name: 'Turquesa', hex: '#0D9488' },
+  { name: 'Ciano', hex: '#0891B2' },
+  { name: 'Marrom', hex: '#92400E' },
+  { name: 'Grafite', hex: '#64748B' },
 ];
 
 interface ColorPickerDialogProps {
@@ -56,6 +32,8 @@ interface ColorPickerDialogProps {
   currentColor: string;
   onSelectColor: (color: string) => void;
   title?: string;
+  /** Ícone mostrado na prévia, para ver a cor como ela vai ficar no app */
+  previewIcon?: string;
 }
 
 export function ColorPickerDialog({
@@ -64,6 +42,7 @@ export function ColorPickerDialog({
   currentColor,
   onSelectColor,
   title = 'Selecionar cor',
+  previewIcon,
 }: ColorPickerDialogProps) {
   const [selectedHex, setSelectedHex] = useState(currentColor || '#1877F2');
   const [customHex, setCustomHex] = useState(currentColor || '#1877F2');
@@ -113,10 +92,10 @@ export function ColorPickerDialog({
         <div className="p-3.5 rounded-2xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <span
-              className="w-11 h-11 rounded-2xl flex items-center justify-center text-white shrink-0 shadow-md transition-all duration-300"
+              className="mf-icon w-11 h-11 rounded-full flex items-center justify-center text-white shrink-0 transition-all duration-300"
               style={{ backgroundColor: selectedHex }}
             >
-              <Palette size={20} />
+              {previewIcon ? <DynamicIcon name={previewIcon} size={20} /> : <Palette size={20} />}
             </span>
             <div className="min-w-0">
               <div className="text-xs font-bold text-slate-500 dark:text-slate-400">
@@ -140,7 +119,7 @@ export function ColorPickerDialog({
 
         {/* Campo de Código Hexadecimal personalizado (se ativo) */}
         {showCustomInput ? (
-          <div className="p-3.5 rounded-2xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 space-y-2.5 animate-in fade-in duration-200">
+          <div className="p-3.5 rounded-2xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 space-y-2.5">
             <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
               Código Hexadecimal (#RRGGBB)
             </label>
@@ -171,10 +150,8 @@ export function ColorPickerDialog({
 
         {/* Grade de Cores do Minhas Finanças */}
         <div>
-          <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-2.5 px-0.5">
-            Cores do Sistema
-          </div>
-          <div className="grid grid-cols-7 gap-2.5 p-1">
+          <div className="mf-label mb-2.5 px-0.5">Cores</div>
+          <div className="grid grid-cols-8 gap-2.5 p-1">
             {MINHAS_FINANCAS_PALETTE.map((c) => {
               const active = selectedHex.toLowerCase() === c.hex.toLowerCase();
               return (
@@ -183,9 +160,9 @@ export function ColorPickerDialog({
                   type="button"
                   onClick={() => handlePick(c.hex)}
                   title={`${c.name} (${c.hex})`}
-                  className={`w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200 cursor-pointer shadow-sm relative group ${
+                  className={`btn-square aspect-square w-full rounded-full flex items-center justify-center transition-all duration-200 cursor-pointer shadow-sm relative group ${
                     active
-                      ? 'scale-110 ring-3 ring-offset-2 ring-offset-white dark:ring-offset-[#1E2536] ring-[#1877F2] shadow-md z-10'
+                      ? 'scale-110 shadow-[0_6px_18px_rgba(15,23,42,0.40)] z-10'
                       : 'hover:scale-110 hover:shadow-md opacity-90 hover:opacity-100'
                   }`}
                   style={{ backgroundColor: c.hex }}
